@@ -253,8 +253,8 @@
       g.globalAlpha = 0.5 * (1 - gnd * 0.7); g.strokeStyle = bio.atm; g.lineWidth = Math.max(1, rp * 0.03); circ(sx, sy, rp); g.stroke(); g.globalAlpha = 1;
     }
 
-    if (det > 0.01) {
-      g.globalAlpha = det;
+    if (det > 0.01 && gnd < 0.99) {
+      g.globalAlpha = det * (1 - gnd);
       for (const b of C.b[p]) if (B[b.t].dom === 's') drawStation(b, X(b.x), Y(b.y), z);
       drawOrders(p, 's', X, Y, z);
       for (const u of C.s[p]) drawShip(u, X(ix(u)), Y(iy(u)), z);
