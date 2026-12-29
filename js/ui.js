@@ -1,0 +1,368 @@
+(function (OC) {
+  const { B, U, Sim: S, View: V } = OC;
+  const $ = id => document.getElementById(id);
+  const KEY = 'orbit-command-save-v3';
+  const audio = OC.createSpaceAudio();
+  const UI = OC.UI = { run: false, paused: false, diff: 1, tool: null, panel: null };
+  const ST = { idle: ['💤', 'Idle'], empty: ['▫️', 'No troops'], hold: ['🛡️', 'Holding'], scout: ['👁️', 'Scouting'], moving: ['🚀', 'Moving'], advance: ['⏩', 'Advancing'], blocked: ['⛔', 'Blocked'], fight: ['⚔️', 'Fighting'], pinned: ['📌', 'Pinned'], retreat: ['↩️', 'Falling back'] };
+  const PN = p => p >= 0 ? OC.PLANETS[p].name : '—';
+  const domI = d => d === 'g' ? '🪖' : '🚀';
+  let lastSfx = 0;
+  V.onFx = k => { const n = performance.now(); if (n - lastSfx < (k === 'boom' ? 250 : 180)) return; lastSfx = n; k === 'boom' ? audio.hit() : audio.pew(); };
+
+  function toast(s) { const t = $('toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1800); }
+  UI.toast = toast;
+
+  // ---------- portraits ----------
+  function face(o, sz) {
+    const r = OC.rng(o.seed), skin = ['#f1c9a5', '#d9a47a', '#a8714c', '#7a4e33', '#e8b894'][r() * 5 | 0], hair = ['#2b1d14', '#6b4423', '#c9a15a', '#999', '#111'][r() * 5 | 0];
+    const uni = o.d === 'g' ? '#3d5a3a' : '#23396b', bg = o.d === 'g' ? '#1b2a22' : '#141c36';
+    const cap = o.l < 2 ? '<path d="M14 20q12-14 24 0z" fill="' + uni + '"/><rect x="13" y="19" width="26" height="4" fill="#111"/><circle cx="26" cy="15" r="2.5" fill="#ffd166"/>' : '<path d="M15 22q11-18 22 0z" fill="' + hair + '"/>';
+    return '<svg width="' + sz + '" height="' + sz + '" viewBox="0 0 52 52"><rect width="52" height="52" fill="' + bg + '"/><path d="M6 52q2-16 20-16t20 16z" fill="' + uni + '"/><circle cx="26" cy="25" r="11" fill="' + skin + '"/>' + cap + '<circle cx="22" cy="26" r="1.5" fill="#222"/><circle cx="30" cy="26" r="1.5" fill="#222"/><path d="M22 31h8" stroke="#522" stroke-width="1.5"/>' + (o.l === 0 ? '<path d="M10 44h8M34 44h8" stroke="#ffd166" stroke-width="3"/>' : '') + '</svg>';
+  }
+
+  // ---------- start / save ----------
+  function hasSave() { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } }
+  UI.save = function () { if (!UI.run || S.G.over >= 0) return; try { localStorage.setItem(KEY, JSON.stringify(S.G)); } catch (e) {} };
+  function begin() { UI.run = true; UI.paused = false; $('start').hidden = true; $('end').hidden = true; $('hud').hidden = false; $('feed').innerHTML = ''; S.events.length = 0; closeAll(); V.focus = 3; V.home(true); barKey = ''; refresh(); audio.unlock(); }
+  $('bCont').hidden = !hasSave();
+  $('diff').onclick = e => { const b = e.target.closest('button'); if (!b) return; UI.diff = +b.dataset.d; [...$('diff').children].forEach(c => c.classList.toggle('on', c === b)); };
+  $('bNew').onclick = () => { S.create({ diff: UI.diff }); S.G.qm = 1; begin(); toast('🔥 3 fronts are burning. Tap 🔥 to jump in'); };
+  $('bCont').onclick = () => { try { S.load(JSON.parse(localStorage.getItem(KEY))); S.rollupAll(); begin(); } catch (e) { localStorage.removeItem(KEY); $('bCont').hidden = true; } };
+  $('bAgain').onclick = () => { $('end').hidden = true; $('hud').hidden = true; $('start').hidden = false; $('bCont').hidden = true; };
+  window.addEventListener('pagehide', UI.save);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) UI.save(); });
+
+  // ---------- top + nav ----------
+  $('bPause').onclick = () => { UI.paused = !UI.paused; refresh(); };
+  $('bSpeed').onclick = () => { const L = [0.5, 1, 2, 4]; S.G.speed = L[(L.indexOf(S.G.speed) + 1) % L.length]; UI.paused = false; refresh(); };
+  $('bMenu').onclick = () => openPanel({ menu: 1 });
+  $('bIn').onclick = () => V.step(1); $('bOut').onclick = () => V.step(-1);
+  $('bGal').onclick = () => { closeAll(); V.home(); };
+  $('bOrb').onclick = () => { const p = curP(); closeAll(); V.go(p, 's'); };
+  $('bGnd').onclick = () => { const p = curP(); closeAll(); V.go(p, 'g'); };
+  $('bHot').onclick = () => hot();
+  const curP = () => V.layer() === 'gal' && V.sel ? V.sel.p : V.focus;
+  function hot() {
+    const L = [];
+    S.G.planets.forEach((pl, p) => { for (const d of ['g', 's']) { const a = S.force(p, d, 0), b = S.force(p, d, 1); if (a > 0 && b > 0) L.push({ p, d, h: Math.min(a, b) + pl.heat[d] * 5 }); } });
+    if (!L.length) return toast('😴 No battles right now');
+    L.sort((a, b) => b.h - a.h);
+    const i = L.findIndex(q => UI.lastHot && q.p === UI.lastHot.p && q.d === UI.lastHot.d);
+    const q = UI.lastHot = L[(i + 1) % L.length];
+    jump(q.p, q.d);
+  }
+  function jump(p, d) {
+    closeAll();
+    if (d === 'g') { const C = S.cache().g[p]; const a = C.filter(u => !u.s), b = C.filter(u => u.s); if (a.length && b.length) { const m = S.center(a), n = S.center(b); return V.go(p, 'c', (m.x + n.x) / 2, (m.y + n.y) / 2); } }
+    V.go(p, d);
+  }
+  UI.jump = jump;
+  function closeAll() { closePop(); closePanel(); setTool(null); }
+  function closePop() { $('pop').hidden = true; V.sel = null; V.selB = 0; }
+  function closePanel() { $('panel').hidden = true; UI.panel = null; V.selO = 0; panelHTML = ''; }
+
+  // ---------- build bar ----------
+  let barKey = '';
+  const TOOLS = { g: ['barracks', 'factory', 'mine', 'turret', 'shield', 'wall', 'road', 'inf', 'veh'], s: ['station', 'platform', 'shipyard', 'harvester', 'corv', 'cruiser'] };
+  const uIcon = t => ({ inf: '<i class="sq"></i>', veh: '<i class="ci"></i>', corv: '<i class="tr"></i>', cruiser: '<i class="tr big"></i>' })[t];
+  function drawBar() {
+    const L = V.layer(V.tg.z), p = V.focus, G = S.G;
+    let key = L + p, h = '';
+    if (L === 'gal') {
+      const ts = G.tasks.filter(t => t.s === 0);
+      key += ts.map(t => t.id).join() + G.qm + G.auto[0];
+      h = '<button data-a="qm" class="' + (G.qm ? 'on' : '') + '" title="Officers spend spare credits">🤖<span>Auto-buy</span><em>' + (G.qm ? 'ON' : 'OFF') + '</em></button>' +
+        '<button data-a="auto" class="' + (G.auto[0] ? 'on' : '') + '" title="Officers pick their own fights">🧠<span>Initiative</span><em>' + (G.auto[0] ? 'ON' : 'OFF') + '</em></button>' +
+        '<button data-a="log">📜<span>Log</span><em>&nbsp;</em></button><i class="sep"></i>' +
+        ts.map(t => '<button data-t="' + t.id + '" title="Cancel order">' + OC.TASK_I[t.k] + '<span>' + domI(t.d) + PN(t.p) + '</span><em>✕</em></button>').join('');
+    } else {
+      const can = S.canBuildOn(0, p, L), bomb = S.canBomb(p, 0) && G.planets[p].own !== 0;
+      key += [can, bomb, UI.tool, G.planets[p].bombOn].join();
+      for (const t of TOOLS[L]) {
+        const D = B[t] || U[t], isU = !!U[t];
+        if (t === 'inf' || t === 'corv') h += '<i class="sep"></i>';
+        const ok = isU ? !!S.producer(t, 0, p) : can;
+        key += ok ? 1 : 0;
+        h += '<button data-b="' + t + '" class="' + (UI.tool === t ? 'on' : '') + (ok ? '' : ' no') + '" style="' + (ok ? '' : 'opacity:.4') + '" title="' + D.name + '">' + (isU ? uIcon(t) : D.icon) + '<span>' + D.name + '</span><em>' + D.cost + '</em></button>';
+      }
+      if (bomb) h += '<i class="sep"></i><button data-a="bomb" class="' + (G.planets[p].bombOn === 0 ? 'on' : '') + '">☄️<span>Bombard</span><em>' + (G.planets[p].bombOn === 0 ? 'ON' : 'OFF') + '</em></button>';
+    }
+    if (key !== barKey) { barKey = key; $('bar').innerHTML = h; }
+    for (const b of $('bar').querySelectorAll('[data-b]')) b.classList.toggle('poor', G.cr[0] < (B[b.dataset.b] || U[b.dataset.b]).cost);
+  }
+  $('bar').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const G = S.G, p = V.focus;
+    if (b.dataset.t) { S.cancel(+b.dataset.t); toast('✕ Order cancelled'); }
+    else if (b.dataset.a === 'qm') { G.qm = G.qm ? 0 : 1; toast(G.qm ? '🤖 Officers buy with spare credits' : '🤖 You buy everything'); }
+    else if (b.dataset.a === 'auto') { G.auto[0] = !G.auto[0]; toast(G.auto[0] ? '🧠 Officers pick their own fights' : '🧠 Officers wait for your orders'); }
+    else if (b.dataset.a === 'log') openPanel({ log: 1 });
+    else if (b.dataset.a === 'bomb') { const pl = G.planets[p]; pl.bombOn = pl.bombOn === 0 ? -1 : 0; pl.bomb[0] = 0; toast(pl.bombOn === 0 ? '☄️ Bombarding ' + PN(p) : '☄️ Bombardment off'); }
+    else {
+      const t = b.dataset.b;
+      if (U[t]) { if (!S.producer(t, 0, p)) toast('Needs ' + B[U[t].from].icon + ' ' + B[U[t].from].name + ' here'); else if (S.train(t, 0, p)) { toast('⏳ ' + U[t].name + ' queued'); audio.pew(); } else toast('💰 Not enough credits'); }
+      else if (!S.canBuildOn(0, p, B[t].dom)) toast(B[t].dom === 'g' ? '🚩 Take ground here first' : '🚀 Win this orbit first');
+      else setTool(UI.tool === t ? null : t);
+    }
+    refresh();
+  };
+
+  // ---------- placement ----------
+  function setTool(t) {
+    UI.tool = t; V.ghost = null; UI.line = null; $('place').hidden = !t;
+    if (!t) return;
+    closePop(); closePanel();
+    const p = V.focus, P = OC.pos[p];
+    let x = V.tg.x - P.x, y = V.tg.y - P.y;
+    if (!B[t].line) { if (B[t].dom === 'g') { const h = S.cache().b[p].find(b => b.s === 0 && b.t === 'hq'); if (h && Math.hypot(x - h.x, y - h.y) > 300) { x = h.x; y = h.y; } } const f = B[t].dom === 'g' ? S.findSpot(t, 0, p, x, y) : S.findOrbit(t, 0, p); if (f) { x = f.x; y = f.y; } ghostAt(x, y); }
+    else { V.ghost = { t, p, cells: [] }; placeUI(); }
+  }
+  UI.setTool = setTool;
+  function cell(x, y) { const sn = S.snap(UI.tool, x, y); return { x: sn.x, y: sn.y, ok: S.valid(UI.tool, 0, V.ghost.p, x, y) }; }
+  function ghostAt(x, y) { V.ghost = { t: UI.tool, p: V.focus, cells: [] }; V.ghost.cells = [cell(x, y)]; placeUI(); }
+  UI.ghostAt = ghostAt;
+  function placeUI() {
+    const D = B[UI.tool], n = V.ghost.cells.filter(c => c.ok).length;
+    $('place').innerHTML = '<span>' + D.icon + ' ' + (D.line && !V.ghost.cells.length ? '👆 Drag to draw' : '💰 ' + D.cost * Math.max(1, n)) + '</span><button class="ok" ' + (n && S.G.cr[0] >= D.cost ? '' : 'disabled') + '>✓</button><button class="no">✕</button>';
+  }
+  function confirm() {
+    if (!V.ghost) return; let n = 0;
+    for (const c of V.ghost.cells) if (c.ok && S.build(UI.tool, 0, V.ghost.p, c.x, c.y)) n++;
+    if (!n) return toast(S.G.cr[0] < B[UI.tool].cost ? '💰 Not enough credits' : '🚫 Can\'t build there');
+    audio.hit();
+    if (B[UI.tool].line || UI.tool === 'turret' || UI.tool === 'platform') { const c = V.ghost.cells[0]; if (B[UI.tool].line) { V.ghost.cells = []; placeUI(); } else ghostAt(c.x + (B[UI.tool].dom === 'g' ? 0 : 300), c.y + (B[UI.tool].dom === 'g' ? 120 : 300)); }
+    else setTool(null);
+    refresh();
+  }
+  UI.confirm = confirm;
+  $('place').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('ok')) confirm(); else { setTool(null); refresh(); } };
+
+  // ---------- input ----------
+  const cv = $('cv'), ptr = new Map(); let drag = null, pinch = null;
+  const local = (sx, sy) => { const [x, y] = V.toW(sx, sy), P = OC.pos[V.focus]; return [x - P.x, y - P.y]; };
+  cv.addEventListener('wheel', e => { e.preventDefault(); if (!UI.run) return; closePop(); V.zoomAt(Math.exp(-OC.clamp(e.deltaY, -200, 200) * 0.0022), e.clientX, e.clientY); }, { passive: false });
+  cv.addEventListener('contextmenu', e => { e.preventDefault(); closeAll(); });
+  cv.addEventListener('pointerdown', e => {
+    if (!UI.run || e.button === 2) return; audio.unlock();
+    cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (ptr.size === 2) { const [a, b] = [...ptr.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; drag = null; closePop(); return; }
+    drag = { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, mode: 'pan', touch: e.pointerType !== 'mouse' };
+    if (UI.tool && V.ghost) {
+      const [lx, ly] = local(e.clientX, e.clientY);
+      if (B[UI.tool].line) { drag.mode = 'line'; drag.l0 = [lx, ly]; }
+      else { const c = V.ghost.cells[0]; if (c && Math.hypot(c.x - lx, c.y - ly) * V.cam.z < 40) drag.mode = 'ghost'; }
+    }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!ptr.has(e.pointerId)) { if (UI.tool && e.pointerType === 'mouse' && V.ghost && !B[UI.tool].line) ghostAt(...local(e.clientX, e.clientY)); return; }
+    ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && ptr.size >= 2) { const [a, b] = [...ptr.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2; if (pinch.d > 10) V.zoomAt(d / pinch.d, x, y); if (V.layer() !== 'gal') V.pan(x - pinch.x, y - pinch.y); pinch = { d, x, y }; return; }
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 8) { drag.moved = true; if (drag.mode === 'pan') closePop(); }
+    if (!drag.moved) return;
+    if (drag.mode === 'pan') V.pan(e.clientX - drag.x, e.clientY - drag.y);
+    else if (drag.mode === 'ghost') ghostAt(...local(e.clientX, e.clientY));
+    else if (V.ghost) { V.ghost.cells = S.lineCells(drag.l0[0], drag.l0[1], ...local(e.clientX, e.clientY)).map(c => cell(c.x, c.y)); placeUI(); }
+    drag.x = e.clientX; drag.y = e.clientY;
+  });
+  const up = e => {
+    if (!ptr.delete(e.pointerId)) return;
+    if (pinch) { if (!ptr.size) pinch = null; return; }
+    const d = drag; drag = null; if (!d || e.type === 'pointercancel') return;
+    if (d.mode === 'line' && V.ghost) { if (!d.moved) { V.ghost.cells = [cell(...d.l0)]; placeUI(); } if (!d.touch) confirm(); return; }
+    if (d.moved) return;
+    if (UI.tool && V.ghost) {
+      const [lx, ly] = local(e.clientX, e.clientY);
+      if (!d.touch) { ghostAt(lx, ly); confirm(); } else if (d.mode !== 'ghost') ghostAt(lx, ly);
+      return;
+    }
+    tap(e.clientX, e.clientY);
+  };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+  window.addEventListener('keydown', e => { if (!UI.run) return; if (e.key === ' ') { e.preventDefault(); $('bPause').click(); } if (e.key === 'Escape') closeAll(); if (e.key === '+' || e.key === '=') V.step(1); if (e.key === '-') V.step(-1); if (e.key === 'Enter' && UI.tool) confirm(); });
+
+  let lastTap = { t: 0, p: -1 };
+  function tap(sx, sy) {
+    const L = V.layer(), [wx, wy] = V.toW(sx, sy);
+    if (!$('pop').hidden) { closePop(); if (L === 'gal') { const p = V.nearest(wx, wy); if (p === lastTap.p && performance.now() - lastTap.t < 450) { V.go(p, 's'); return; } } else return; }
+    closePanel();
+    if (L === 'gal') {
+      const p = V.nearest(wx, wy), P = OC.pos[p];
+      if (Math.hypot(P.x - wx, P.y - wy) * V.cam.z > 55) return;
+      lastTap = { t: performance.now(), p }; V.focus = p;
+      return orderPop({ p, x: null, y: null, d: 'g', gal: 1 }, sx, sy);
+    }
+    const tag = V.tags.find(t => Math.abs(t.x - sx) < t.w / 2 + 4 && Math.abs(t.y - sy) < 13);
+    if (tag) return openPanel({ o: tag.o });
+    const p = V.focus, [lx, ly] = local(sx, sy), r = Math.hypot(lx, ly), C = S.cache();
+    const d = r < OC.R * 1.05 ? 'g' : 's';
+    if (d === 'g' && L === 's') return V.go(p, 'g');
+    const b = C.b[p].find(b => b.t !== 'road' && B[b.t].dom === d && Math.hypot(b.x - lx, b.y - ly) < Math.max(14 / V.cam.z, d === 'g' ? B[b.t].size * 32 : B[b.t].r * 1.2));
+    if (b && b.s === 0 && b.t !== 'wall') return bldPop(b, sx, sy);
+    if (r > 3200) return;
+    orderPop({ p, x: lx, y: ly, d }, sx, sy);
+  }
+  UI.tap = tap;
+  function showPop(h, sx, sy) {
+    const el = $('pop'); el.innerHTML = h; el.hidden = false;
+    const w = el.offsetWidth, hh = el.offsetHeight;
+    el.style.left = OC.clamp(sx + 16 + w > V.W ? sx - w - 16 : sx + 16, 8, V.W - w - 8) + 'px';
+    el.style.top = OC.clamp(sy - hh / 2, 60, Math.max(60, V.H - hh - 84)) + 'px';
+  }
+  function orderPop(o, sx, sy) {
+    o.prio = o.prio || 1; o.who = o.who || 0; o.sx = sx; o.sy = sy; V.sel = o; UI.ord = o;
+    const gens = S.kids(S.master(0, o.d)).filter(k => S.strength(k) > 0);
+    const title = o.gal ? '🪐 ' + PN(o.p) : o.d === 'g' ? '📍 ' + S.spotName(o.p, o.x, o.y) : '🛰️ ' + PN(o.p) + ' orbit';
+    let h = '<h3>' + title + '<i class="sp"></i><button class="x" data-k="x">✕</button></h3>';
+    if (o.gal) h += '<div class="row chips"><button data-d="g" class="' + (o.d === 'g' ? 'on' : '') + '" style="flex:1">🪖 Army</button><button data-d="s" class="' + (o.d === 's' ? 'on' : '') + '" style="flex:1">🚀 Fleet</button></div>';
+    h += '<div class="row ord"><button data-k="attack">⚔️<span>Attack</span></button><button data-k="defend">🛡️<span>Hold</span></button><button data-k="scout">👁️<span>Scout</span></button><button data-k="prio" class="' + (o.prio > 1 ? 'on' : '') + '">⭐<span>First</span></button></div>';
+    h += '<div class="row chips"><button data-w="0" class="' + (!o.who ? 'on' : '') + '">🧠 Auto</button>' + gens.map(k => '<button data-w="' + k.id + '" class="' + (o.who === k.id ? 'on' : '') + '">' + k.n + ' <small style="opacity:.6">' + PN(S.where(k)).slice(0, 3) + '</small></button>').join('') + '</div>';
+    if (o.gal) h += '<div class="row"><button data-k="goS">🛰️ Orbit</button><button data-k="goG">🌍 Land</button></div>';
+    else h += '<div class="row chips"><button data-k="whole" style="flex:1">🌐 Whole ' + (o.d === 'g' ? 'planet' : 'orbit') + ' instead</button></div>';
+    $('pop').onpointerdown = null;
+    showPop(h, sx, sy);
+    $('pop').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return; const k = b.dataset.k;
+      if (b.dataset.d) { o.d = b.dataset.d; o.who = 0; return orderPop(o, sx, sy); }
+      if (b.dataset.w) { o.who = +b.dataset.w; return orderPop(o, sx, sy); }
+      if (k === 'x') return closePop();
+      if (k === 'prio') { o.prio = o.prio > 1 ? 1 : 2; return orderPop(o, sx, sy); }
+      if (k === 'whole') { o.x = o.y = null; o.gal = 1; return orderPop(o, sx, sy); }
+      if (k === 'goS' || k === 'goG') { closePop(); return V.go(o.p, k === 'goS' ? 's' : 'g'); }
+      const t = S.order(0, { d: o.d, k, p: o.p, x: o.x, y: o.y, prio: o.prio, who: o.who });
+      const who = S.kids(S.master(0, o.d)).filter(g => g.tasks.some(q => q.src === t.id)).map(g => S.title(g));
+      toast(who.length ? OC.TASK_I[k] + ' ' + who.join(', ') + ' on it' : '⚠️ No one free for that');
+      audio.pew(); closePop(); refresh();
+    };
+  }
+  function bldPop(b, sx, sy) {
+    V.selB = b.id; const D = B[b.t];
+    const info = { barracks: 'Trains squads', factory: 'Builds tanks', mine: '+1 💰/s', turret: 'Shoots nearby enemies', shield: 'Halves damage inside', station: '+1 💰/s, heavy guns', platform: 'Shoots enemy ships', shipyard: 'Builds ships', harvester: '+1 💰/s', hq: 'Command post' }[b.t];
+    let h = '<h3>' + D.icon + ' ' + D.name + '<i class="sp"></i><button class="x" data-k="x">✕</button></h3><div style="color:#aab8d4">❤️ ' + Math.round(b.hp) + ' · ' + info + (b.rd ? ' · 🛣️ +25%' : '') + (b.pr < 1 ? ' · 🏗️ ' + Math.round(b.pr * 100) + '%' : '') + '</div>';
+    const prods = Object.keys(U).filter(t => U[t].from === b.t);
+    if (prods.length && b.pr >= 1) h += '<div class="row ord">' + prods.map(t => '<button data-u="' + t + '">' + uIcon(t) + '<span>' + U[t].name + ' 💰' + U[t].cost + '</span></button>').join('') + '</div>' + (b.q.length ? '<div>⏳ ' + b.q.length + ' queued</div>' : '');
+    if (b.t !== 'hq') h += '<div class="row"><button data-k="sell">♻️ Sell +' + D.cost / 2 + '</button></div>';
+    showPop(h, sx, sy);
+    $('pop').onclick = e => { const q = e.target.closest('button'); if (!q) return; if (q.dataset.u) { if (!S.train(q.dataset.u, 0, b.p, b)) toast('💰 Can\'t queue that'); return bldPop(b, sx, sy); } if (q.dataset.k === 'sell') S.sell(b); closePop(); };
+  }
+
+  // ---------- officer panel ----------
+  let panelHTML = '', hold = false;
+  $('panel').addEventListener('pointerdown', () => { hold = true; });
+  window.addEventListener('pointerup', () => setTimeout(() => hold = false, 50));
+  window.addEventListener('pointercancel', () => hold = false);
+  function openPanel(pn) { closePop(); setTool(null); UI.panel = pn; V.selO = pn.o || 0; $('panel').hidden = false; $('panel').scrollTop = 0; hold = false; drawPanel(); }
+  UI.openPanel = openPanel;
+  const hpBar = f => '<div class="hp"><i style="width:' + Math.round(f * 100) + '%;background:' + (f > 0.6 ? '#4dffa0' : f > 0.35 ? '#ffd166' : '#ff5d6c') + '"></i></div>';
+  function summary(o) {
+    const r = o.rep, F = Object.values(r.fronts).filter(f => f.threat > 0.3);
+    if (!r.n) return 'We have nothing left, sir.';
+    const unit = o.d === 'g' ? 'troops' : 'ships';
+    if (o.l === 0) {
+      if (!F.length) return 'All quiet. ' + r.n + ' ' + unit + ' ready.';
+      F.sort((a, b) => a.str / a.threat - b.str / b.threat);
+      const w = F[0], best = F[F.length - 1];
+      let s = F.length + ' front' + (F.length > 1 ? 's' : '') + ' active. ';
+      s += w.str < w.threat * 0.8 ? PN(w.p) + ' is in trouble.' : 'We hold the edge' + (F.length > 1 ? ', best at ' + PN(best.p) : ' at ' + PN(w.p)) + '.';
+      return s;
+    }
+    const t = o.tasks[0]; if (!t) return 'Awaiting orders.';
+    return OC.TASK_I[t.k] + ' ' + t.why + (o.l > 0 && t.label && t.label !== PN(t.p) ? ' → ' + t.label : '') + ' (' + PN(t.p) + ')';
+  }
+  function drawPanel() {
+    const pn = UI.panel; if (!pn || hold) return; let h = '';
+    const X = '<i class="sp"></i><button class="x" data-a="x">✕</button>';
+    if (pn.menu) h = '<h3>☰ Menu' + X + '</h3><div class="row"><button data-a="mute">' + (audio.muted ? '🔇 Sound off' : '🔊 Sound on') + '</button></div><div class="row"><button data-a="qm">🤖 Auto-buy: ' + (S.G.qm ? 'ON' : 'OFF') + '</button><button data-a="auto">🧠 Initiative: ' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div><div class="row"><button data-a="quit">💾 Save & quit</button></div><ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold all 3 posts to take a planet</li><li><span>🚀</span>Clear the orbit before landing</li></ul>';
+    else if (pn.log) h = '<h3>📜 Command log' + X + '</h3>' + (S.G.feed.slice().reverse().map(e => '<div class="it" data-j="' + e.p + ',' + e.d + '"><span>' + e.icon + '</span><div class="g">' + e.text + '<small>' + e.who + ' · ' + clock(e.t) + '</small></div></div>').join('') || '<p>Nothing yet.</p>');
+    else {
+      const o = S.off(pn.o), r = o.rep; if (!r) return;
+      const chain = []; for (let q = S.off(o.up); q; q = S.off(q.up)) chain.unshift(q);
+      h += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:6px">' + chain.map(q => '<span class="crumb" data-o="' + q.id + '">' + q.n + ' ›</span>').join(' ') + X + '</div>';
+      h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', 'Field command'][o.l] + '</div></div></div>';
+      h += '<div class="say">“' + summary(o) + '”</div>';
+      h += '<div class="stats"><div>' + r.n + '<small>' + (o.d === 'g' ? 'Units' : 'Ships') + '</small></div><div>' + Math.round(r.pct * 100) + '%<small>Health</small></div><div class="r">' + Math.round(r.threat) + '<small>Threat</small></div><div>' + r.lost + '<small>Lost</small></div></div>';
+      if (r.req.length) h += '<div class="sec">Requests</div>' + r.req.slice(0, 4).map((q, i) => '<div class="it"><span>' + q.i + '</span><div class="g" data-j="' + q.p + ',' + q.d + '">' + q.text + '</div><button class="go" data-r="' + i + '">👍 Send</button></div>').join('');
+      if (o.l === 0) {
+        const F = Object.values(r.fronts).sort((a, b) => b.threat - a.threat);
+        h += '<div class="sec">Fronts</div>' + F.map(f => '<div class="it" data-j="' + f.p + ',' + o.d + '"><span>' + ST[f.st][0] + '</span><div class="g">' + PN(f.p) + ' <small style="display:inline"><b class="b">' + Math.round(f.str) + '</b>' + (f.threat > 0.3 ? ' vs <b class="r">' + Math.round(f.threat) + '</b>' : '') + '</small>' + (f.threat > 0.3 ? '<div class="vs"><i style="width:' + Math.round(100 * f.str / (f.str + f.threat)) + '%"></i></div>' : '') + '</div>🔍</div>').join('');
+      }
+      if (o.l < 2) h += '<div class="sec">Under command</div>' + S.kids(o).filter(k => k.rep).map(k => { const t = k.tasks[0]; return '<div class="it" data-o="' + k.id + '">' + face(k, 34) + '<div class="g">' + S.title(k) + ' · ' + k.rep.n + '<small>' + (t && k.rep.n ? OC.TASK_I[t.k] + ' ' + (o.l === 0 ? PN(t.p) + ' — ' + t.why : t.label) : 'Rebuilding') + '</small>' + hpBar(k.rep.pct) + '</div><span>' + ST[k.rep.st][0] + '</span>›</div>'; }).join('');
+      if (o.l > 0 && r.n) h += '<div class="row"><button data-j="' + S.where(o) + ',' + o.d + ',' + o.id + '">🔍 Go to ' + o.n + '</button></div>';
+      if (o.plan && o.plan.alts.length && r.n) h += '<div class="sec">⚖️ Plan chosen</div>' + o.plan.alts.map((a, i) => '<div class="alt ' + (i ? '' : 'w') + '"><span>' + (i ? '' : '✓ ') + a.split.filter(q => q.n).map(q => q.n + '× ' + OC.TASK_I[q.k] + ' ' + q.label).join(' · ') + '</span><b>' + Math.round(a.score * 100) + '</b></div>').join('');
+      if (o.log && o.log.length) h += '<div class="sec">Recent</div>' + o.log.slice().reverse().slice(0, 4).map(e => '<div class="alt"><span>' + e.icon + ' ' + e.text + '</span><span>' + clock(e.t) + '</span></div>').join('');
+    }
+    if (h !== panelHTML) { panelHTML = h; $('panel').innerHTML = h; }
+  }
+  const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  $('panel').onclick = e => {
+    const el = e.target.closest('[data-a],[data-o],[data-j],[data-r]'); if (!el) return; hold = false; const a = el.dataset.a;
+    if (a === 'x') return closePanel();
+    if (a === 'mute') { audio.setMuted(!audio.muted); audio.unlock(); }
+    if (a === 'qm') S.G.qm = S.G.qm ? 0 : 1;
+    if (a === 'auto') S.G.auto[0] = !S.G.auto[0];
+    if (a === 'quit') { UI.save(); UI.run = false; closeAll(); $('hud').hidden = true; $('start').hidden = false; $('bCont').hidden = !hasSave(); return; }
+    if (el.dataset.o) return openPanel({ o: +el.dataset.o });
+    if (el.dataset.r) {
+      const q = S.off(UI.panel.o).rep.req[+el.dataset.r];
+      if (q.i === '➕') { let n = 0; const t = q.d === 'g' ? 'inf' : 'corv'; const ps = [q.p].concat(OC.PLANETS.map((_, i) => i).sort((x, y) => OC.hops[q.p][x] - OC.hops[q.p][y])); for (const p of ps) while (n < 3 && S.train(t, 0, p)) n++; toast(n ? '➕ ' + n + ' reinforcements queued' : '💰 Can\'t afford reinforcements'); }
+      else { S.order(0, { d: q.d, k: q.d === 's' || S.G.planets[q.p].own !== 0 ? 'attack' : 'defend', p: q.p, prio: 2 }); toast('👍 Reinforcements ordered to ' + PN(q.p)); }
+      S.rollupAll();
+    }
+    if (el.dataset.j) { const [p, d, id] = el.dataset.j.split(','); if (+p < 0) return; jump(+p, d); if (id) { const o = S.off(+id); V.selO = o.id; if (d === 'g') { const us = S.leaves(o).filter(l => l.p === +p && !l.tr).flatMap(S.unitsOf); if (us.length) { const c = S.center(us); V.go(+p, 'c', c.x, c.y); } } } return; }
+    drawPanel(); refresh();
+  };
+
+  // ---------- HUD ----------
+  let mHTML = '';
+  function refresh() {
+    const G = S.G; if (!UI.run) return;
+    $('cred').innerHTML = '💰 ' + Math.floor(G.cr[0]) + '<small>+' + Math.round(G.inc[0]) + '</small>';
+    const n = s => G.planets.filter(p => p.own === s).length;
+    $('own').innerHTML = '🪐 <span class="b">' + n(0) + '</span> · <span class="r">' + n(1) + '</span>';
+    $('bPause').textContent = UI.paused ? '▶' : '⏸'; $('bPause').classList.toggle('on', UI.paused);
+    $('bSpeed').textContent = G.speed + '×';
+    const L = V.layer(V.tg.z);
+    $('bGal').classList.toggle('on', L === 'gal'); $('bOrb').classList.toggle('on', L === 's'); $('bGnd').classList.toggle('on', L === 'g');
+    if (UI.tool && (L !== B[UI.tool].dom) && !V.fly) setTool(null);
+    const oc = S.orbitCtl(V.focus);
+    $('where').textContent = L === 'gal' ? '' : PN(V.focus) + ' · ' + (L === 'g' ? 'Ground' : 'Orbit') + (oc === 0 ? ' · 🔵 orbit' : oc === 1 ? ' · 🔴 orbit' : '');
+    let h = '';
+    for (const d of ['g', 's']) {
+      const o = S.master(0, d), r = o.rep; if (!r) continue;
+      const F = Object.values(r.fronts).filter(f => f.threat > 0.3).length;
+      h += '<div class="mcard ' + (r.req.some(q => q.i === '🆘') ? 'alert' : '') + '" data-o="' + o.id + '"><div class="t">' + domI(d) + ' ' + S.title(o) + '</div><div class="s"><span>' + ST[r.st][0] + '</span><span class="b">■' + r.n + '</span><span>🔥' + F + '</span>' + (r.req.length ? '<span>❗' + r.req.length + '</span>' : '') + '</div>' + hpBar(r.pct) + '</div>';
+    }
+    if (h !== mHTML) { mHTML = h; $('masters').innerHTML = h; }
+    drawBar();
+  }
+  UI.refresh = refresh;
+  $('masters').onclick = e => { const c = e.target.closest('[data-o]'); if (!c) return; if (UI.panel && UI.panel.o === +c.dataset.o) closePanel(); else openPanel({ o: +c.dataset.o }); };
+  function feed(e) {
+    if (e.built) { toast(B[e.built.t].icon + ' ' + B[e.built.t].name + ' ready'); return; }
+    const f = $('feed'), el = document.createElement('div');
+    el.className = 'fe' + (e.imp ? ' imp' : ''); el.innerHTML = e.icon + ' <b>' + e.who + ':</b> ' + e.text;
+    el.onclick = () => e.p >= 0 && jump(e.p, e.d);
+    f.prepend(el); const max = V.W < 700 ? 2 : 5; while (f.children.length > max) f.lastChild.remove();
+    setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, e.imp ? 11000 : 7000);
+    if (e.imp > 1) audio.alarm();
+  }
+
+  // ---------- loop ----------
+  V.init(cv); S.create();
+  window.addEventListener('resize', () => V.resize());
+  let last = performance.now(), acc = 0, tick = 0, saveT = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    V.paused = UI.paused;
+    if (UI.run) {
+      if (!UI.paused) { acc += dt * S.G.speed; let n = 0; while (acc >= 0.1 && n++ < 8) { S.step(0.1); acc -= 0.1; } if (n >= 8) acc = 0; }
+      while (S.events.length) feed(S.events.shift());
+      tick -= dt; if (tick <= 0) { tick = 0.4; refresh(); drawPanel(); }
+      saveT += dt; if (saveT > 8) { saveT = 0; UI.save(); }
+      if (S.G.over >= 0) { UI.run = false; localStorage.removeItem(KEY); closeAll(); const w = S.G.over === 0; $('endI').textContent = w ? '🏆' : '💥'; $('endT').textContent = w ? 'Victory' : 'Defeat'; $('endS').textContent = '⏱ ' + clock(S.G.t) + '   💥 ' + S.G.stats.kills[0] + '   💀 ' + S.G.stats.kills[1]; $('end').hidden = false; }
+    } else if (!$('start').hidden) { S.step(0.05); S.events.length = 0; if (S.G.over >= 0) S.create(); }
+    V.draw(dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})(window.OC);

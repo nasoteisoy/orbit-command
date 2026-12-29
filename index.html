@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Orbit Command</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%233fa9ff'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<canvas id="cv"></canvas>
+<div id="hud" hidden>
+  <div id="top">
+    <div class="pill" id="cred"></div>
+    <div class="pill" id="own"></div>
+    <div class="sp"></div>
+    <button id="bPause" title="Pause">⏸</button>
+    <button id="bSpeed" title="Speed">1×</button>
+    <button id="bMenu" title="Menu">☰</button>
+  </div>
+  <div id="masters"></div>
+  <div id="feed"></div>
+  <div id="nav">
+    <button id="bIn" title="Zoom in">＋</button>
+    <button id="bOut" title="Zoom out">－</button>
+    <button id="bGal" title="Galaxy">🌌</button>
+    <button id="bOrb" title="Orbit">🛰️</button>
+    <button id="bGnd" title="Ground">🌍</button>
+    <button id="bHot" title="Next battle">🔥</button>
+  </div>
+  <div id="where"></div>
+  <div id="toast"></div>
+  <div id="pop" hidden></div>
+  <div id="panel" hidden></div>
+  <div id="place" hidden></div>
+  <div id="bar"></div>
+</div>
+<div id="start"><div class="card">
+  <div class="logo"><i></i><b></b><i class="r"></i></div>
+  <h1>Orbit Command</h1>
+  <ul class="how">
+    <li><span>🔍</span>Pinch or scroll into any planet</li>
+    <li><span>⚔️</span>Tap a target, give an order</li>
+    <li><span>🎖️</span>Your officers do the rest</li>
+    <li><span>🏗️</span>Build bases on land and in orbit</li>
+    <li><span>🏆</span>Take Pyra, the red homeworld</li>
+  </ul>
+  <button id="bCont" class="big pri" hidden>▶️ Continue</button>
+  <div class="row" id="diff"><button data-d="0">🟢 Easy</button><button data-d="1" class="on">🟡 Normal</button><button data-d="2">🔴 Hard</button></div>
+  <button id="bNew" class="big">🚀 Solo</button>
+</div></div>
+<div id="end" hidden><div class="card"><div id="endI"></div><h1 id="endT"></h1><p id="endS"></p><button id="bAgain" class="big pri">🔁 Again</button></div></div>
+<script src="js/world.js"></script><script src="js/brain.js"></script><script src="js/audio.js"></script><script src="js/sim.js"></script><script src="js/render.js"></script><script src="js/ui.js"></script>
+</body></html>

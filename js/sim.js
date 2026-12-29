@@ -1,0 +1,852 @@
+(function (OC) {
+  const { B, U, dist, clamp } = OC;
+  const S = OC.Sim = {};
+  let G; // state
+  const fx = S.fx = [];
+  S.events = [];
+  const rnd = Math.random;
+  const other = s => 1 - s;
+  const id = () => G.nid++;
+
+  // ---------- caches rebuilt each tick ----------
+  let C = null;
+  function cache() {
+    const n = OC.PLANETS.length;
+    C = { g: [], s: [], b: [], grid: [], byOff: {}, off: {}, grp: {}, str: [] };
+    for (let i = 0; i < n; i++) { C.g.push([]); C.s.push([]); C.b.push([]); C.grid.push(new Map()); C.str.push({ g: [0, 0], s: [0, 0], d: [0, 0], gd: [0, 0] }); }
+    for (const o of G.offs) { C.off[o.id] = o; C.byOff[o.id] = []; }
+    for (const o of G.offs) if (o.up) C.byOff[o.up].push(o);
+    for (const u of G.units) {
+      const o = C.off[u.o];
+      (C.grp[u.o] = C.grp[u.o] || []).push(u);
+      if (o.p >= 0 && !o.tr) { const d = U[u.t].dom; C[d][o.p].push(u); C.str[o.p][d][u.s] += U[u.t].str * (0.4 + 0.6 * u.hp / U[u.t].hp); }
+    }
+    for (const b of G.blds) {
+      const d = B[b.t]; C.b[b.p].push(b);
+      if (d.dom === 'g') forCells(b, k => C.grid[b.p].set(k, b));
+      if (d.dps && b.pr >= 1) C.str[b.p][d.dom === 's' ? 'd' : 'gd'][b.s] += d.dps / 5;
+    }
+  }
+  S.cache = () => C;
+  function forCells(b, f) { const n = B[b.t].size; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) f((b.cx + i) * 100 + b.cy + j, b.cx + i, b.cy + j); }
+  const cellAt = (p, x, y) => C.grid[p].get(OC.cellI(x) * 100 + OC.cellI(y));
+  S.cellAt = cellAt;
+
+  // ---------- setup ----------
+  const NAMES = [
+    { g: ['Hale', 'Vos', 'Reyes', 'Okafor', 'Lind', 'Marsh', 'Ito', 'Brandt', 'Sato', 'Cole', 'Nadir', 'Falk', 'Ruiz', 'Ames', 'Pike', 'Dorn'], s: ['Kade', 'Vey', 'Sorel', 'Thane', 'Ivers', 'Quill', 'Rook', 'Dace', 'Mira', 'Holt', 'Juno', 'Brisk', 'Wren', 'Ash', 'Lowe', 'Tarn'] },
+    { g: ['Vark', 'Draven', 'Skarn', 'Mordo', 'Krell', 'Zed', 'Grim', 'Rusk', 'Vex', 'Tor', 'Brakk', 'Hask', 'Morn', 'Ulf', 'Gor', 'Rax'], s: ['Malik', 'Sorin', 'Krynn', 'Voss', 'Zara', 'Nyx', 'Corv', 'Rhex', 'Onyx', 'Skar', 'Drax', 'Ix', 'Vael', 'Kor', 'Zyn', 'Hex'] },
+  ];
+  OC.RANK = { g: ['Grand Gen.', 'Gen.', 'Cpt.'], s: ['Grand Adm.', 'Adm.', 'Cmdr.'] };
+  OC.RANK_I = { g: ['🎖️', '⭐', '🔰'], s: ['🎖️', '🌟', '🔰'] };
+  S.title = o => OC.RANK[o.d][o.l] + ' ' + o.n;
+
+  function mkOff(s, d, l, up) {
+    const k = s + d + l; const i = G.ni[k] = (G.ni[k] || 0); G.ni[k]++;
+    const list = l === 0 ? NAMES[s][d].slice(0, 1) : l === 1 ? NAMES[s][d].slice(1, 8) : NAMES[s][d].slice(8);
+    const o = { id: id(), s, d, l, up, n: list[i % list.length] + (i >= list.length ? ' II' : ''), tasks: [], p: -1, tr: null, next: rnd() * 3, rep: null, plan: null, seed: Math.floor(rnd() * 1e6), lost: 0, lostT: 0, st: 'idle', cool: {} };
+    G.offs.push(o); return o;
+  }
+  function mkUnit(t, o, x, y) {
+    const u = { id: id(), t, s: o.s, o: o.id, x, y, a: o.s ? Math.PI : 0, hp: U[t].hp, org: 1, cd: rnd(), tx: x, ty: y, el: 0, mode: 'go' };
+    G.units.push(u); return u;
+  }
+  function spawnAt(o, t, x, y, k) {
+    const sp = U[t].dom === 'g' ? 60 : 130;
+    return mkUnit(t, o, x + ((k % 3) - 1) * sp * (o.s ? -1 : 1), y + (Math.floor(k / 3) - 0.5) * sp);
+  }
+  function mkB(t, s, p, x, y, done) {
+    const d = B[t]; const b = { id: id(), t, s, p, x, y, hp: d.hp, pr: done ? 1 : 0, q: [], qt: 0, cd: 0, a: 0 };
+    if (d.dom === 'g') { const sn = S.snap(t, x, y); b.cx = sn.cx; b.cy = sn.cy; b.x = sn.x; b.y = sn.y; }
+    G.blds.push(b); return b;
+  }
+  S.snap = function (t, x, y) {
+    const d = B[t];
+    if (d.dom === 'g') {
+      const n = d.size, h = OC.GN / 2;
+      const cx = Math.round(x / OC.CELL + h - n / 2), cy = Math.round(y / OC.CELL + h - n / 2);
+      return { cx, cy, x: (cx - h + n / 2) * OC.CELL, y: (cy - h + n / 2) * OC.CELL };
+    }
+    const r = Math.hypot(x, y); let ring = 0;
+    OC.RINGS.forEach((R, i) => { if (Math.abs(R - r) < Math.abs(OC.RINGS[ring] - r)) ring = i; });
+    const N = [16, 20, 24][ring], R = OC.RINGS[ring];
+    if (r < OC.ORB_IN - 150 || r > OC.ORB_OUT + 200) return { x, y, out: 1 };
+    const a = Math.round(Math.atan2(y, x) / (6.2832 / N)) * (6.2832 / N);
+    return { x: Math.cos(a) * R, y: Math.sin(a) * R };
+  };
+
+  function base(p, s, full) {
+    // laid out in cells from the west edge, mirrored exactly for red
+    const sp = OC.terrain[p].spots[0];
+    const row = clamp(OC.cellI(sp.y), 10, 15);
+    const put = (t, i, j) => { const n = B[t].size; const ci = s ? OC.GN - i - n : i; return mkB(t, s, p, (ci - OC.GN / 2 + n / 2) * OC.CELL, (row + j - OC.GN / 2 + n / 2) * OC.CELL, 1); };
+    put('hq', 3, -1);
+    put('barracks', 5, -4);
+    for (let i = 6; i < 11; i++) put('road', i, 0);
+    for (let j = -3; j <= 3; j++) if (j) put('wall', 9, j);
+    put('turret', 8, -4); put('turret', 8, 4);
+    if (full) { put('factory', 5, 2); put('mine', 2, -4); put('mine', 2, 3); put('shield', 6, -6 + (row > 12 ? 11 : 0)); }
+    else put('mine', 4, 3);
+  }
+  function orbitBase(p, s, list) {
+    const a0 = s ? 0 : Math.PI;
+    list.forEach((t, i) => { const a = a0 + (i - (list.length - 1) / 2) * 0.7, R = OC.RINGS[i % 2]; const sn = S.snap(t, Math.cos(a) * R, Math.sin(a) * R); mkB(t, s, p, sn.x, sn.y, 1); });
+  }
+
+  S.create = function (opts) {
+    opts = opts || {};
+    G = S.G = { v: 3, t: 0, nid: 1, cr: [600, 600], ni: {}, planets: [], blds: [], units: [], offs: [], tasks: [], feed: [], ai: [5, 5], auto: [true, true], over: -1, stats: { kills: [0, 0], built: [0, 0] }, speed: 1, inc: [0, 0], diff: opts.diff || 1 };
+    const own = [0, 0, 0, -1, -1, -1, 1, 1, 1];
+    OC.PLANETS.forEach((P, i) => G.planets.push({ own: own[i], spots: OC.terrain[i].spots.map((q, k) => ({ x: q.x, y: q.y, own: own[i], c: own[i] < 0 ? 0 : own[i] ? -1 : 1 })), heat: { g: 0, s: 0 }, bomb: [0, 0], flip: 0 }));
+    // contested fronts
+    for (const p of [3, 4, 5]) { const pl = G.planets[p]; pl.spots[0].own = 0; pl.spots[0].c = 1; pl.spots[2].own = 1; pl.spots[2].c = -1; }
+    for (const s of [0, 1]) {
+      const home = s ? 8 : 0, c1 = s ? 6 : 1, c2 = s ? 7 : 2;
+      base(home, s, 1); base(c1, s, 0); base(c2, s, 0);
+      orbitBase(home, s, ['station', 'shipyard', 'harvester', 'platform']);
+      orbitBase(c1, s, ['shipyard', 'platform']);
+      orbitBase(c2, s, ['harvester', 'platform']);
+      for (const p of [3, 4, 5]) { base(p, s, p === 3); orbitBase(p, s, ['platform']); }
+      const fronts = [3, 4, 5, home];
+      for (const d of ['g', 's']) {
+        const m = mkOff(s, d, 0, 0);
+        fronts.forEach((p, gi) => {
+          const gen = mkOff(s, d, 1, m.id); gen.p = p; gen.prev = 'Aattack' + p; gen.tasks = [{ key: gen.prev, k: 'attack', p, x: null, y: null }];
+          for (let k = 0; k < 2; k++) {
+            const cp = mkOff(s, d, 2, gen.id); cp.p = p;
+            const comp = d === 'g' ? (p === 3 ? ['inf', 'inf', 'inf', 'veh'] : ['inf', 'inf', 'veh']) : (p === 3 ? ['corv', 'corv', 'cruiser'] : ['corv', 'corv']);
+            const dir = s ? -1 : 1;
+            comp.forEach((t, i) => {
+              if (d === 'g') spawnAt(cp, t, -dir * 170, (k ? 1 : -1) * 170, i);
+              else { const a = s ? (k ? 0.8 : -0.8) : Math.PI - (k ? 0.8 : -0.8); spawnAt(cp, t, Math.cos(a) * 1700, Math.sin(a) * 1700, i); }
+            });
+          }
+        });
+      }
+    }
+    // drop rocks conflicts: remove overlapping buildings later placed
+    const seen = new Set();
+    G.blds = G.blds.filter(b => { if (B[b.t].dom !== 'g') return true; let ok = Math.hypot(b.x, b.y) < OC.BUILD_R + 20; const ks = []; forCells(b, k => { ks.push(b.p + ':' + k); if (seen.has(b.p + ':' + k)) ok = false; }); if (ok) ks.forEach(k => seen.add(k)); return ok; });
+    cache();
+    for (const o of G.offs) if (o.l === 0) think(o, true);
+    S.rollupAll();
+    return G;
+  };
+  S.load = function (st) { G = S.G = st; fx.length = 0; cache(); };
+
+  // ---------- queries ----------
+  S.kids = o => C.byOff[o.id] || [];
+  S.unitsOf = function (o) { if (o.l === 2) return C.grp[o.id] || []; let r = []; for (const k of S.kids(o)) r = r.concat(S.unitsOf(k)); return r; };
+  S.master = (s, d) => G.offs.find(o => o.s === s && o.d === d && o.l === 0);
+  S.off = i => C.off[i];
+  const ustr = u => U[u.t].str * (0.4 + 0.6 * u.hp / U[u.t].hp);
+  S.strength = o => S.unitsOf(o).reduce((a, u) => a + ustr(u), 0);
+  S.force = (p, d, s) => C.str[p][d][s] + (d === 's' ? C.str[p].d[s] : 0);
+  S.orbitCtl = p => { const a = S.force(p, 's', 0), b = S.force(p, 's', 1); return a > 0.2 && b < 0.2 ? 0 : b > 0.2 && a < 0.2 ? 1 : -1; };
+  S.leaves = o => o.l === 2 ? [o] : S.kids(o).flatMap(S.leaves);
+  function center(list) { let x = 0, y = 0; for (const u of list) { x += u.x; y += u.y; } return list.length ? { x: x / list.length, y: y / list.length } : { x: 0, y: 0 }; }
+  S.center = center;
+  S.where = function (o) { // planet where most of this officer is
+    if (o.l === 2) return o.tr ? o.tr.to : o.p;
+    const c = {}; let best = o.p, bn = 0;
+    for (const l of S.leaves(o)) { const n = (C.grp[l.id] || []).length; if (!n) continue; const p = l.tr ? l.dest : l.p; c[p] = (c[p] || 0) + n; if (c[p] > bn) { bn = c[p]; best = p; } }
+    return best;
+  };
+
+  // ---------- building ----------
+  S.canBuildOn = function (s, p, d) {
+    const pl = G.planets[p];
+    if (pl.own === s) return true;
+    if (d === 'g') return pl.spots.some(q => q.own === s) && C.b[p].some(b => b.s === s && b.t === 'hq') || (pl.own < 0 && C.str[p].g[s] > 0);
+    return S.orbitCtl(p) === s || (pl.own < 0 && C.b[p].some(b => b.s === s));
+  };
+  S.valid = function (t, s, p, x, y) {
+    const d = B[t], sn = S.snap(t, x, y);
+    if (!S.canBuildOn(s, p, d.dom)) return false;
+    if (d.dom === 'g') {
+      let ok = true;
+      forCells({ t, cx: sn.cx, cy: sn.cy }, (k, i, j) => {
+        const cx = OC.cellC(i), cy = OC.cellC(j);
+        if (Math.hypot(cx, cy) > OC.BUILD_R || C.grid[p].has(k)) ok = false;
+        for (const r of OC.terrain[p].rocks) if (dist(cx, cy, r.x, r.y) < r.r + 15) ok = false;
+      });
+      if (!ok) return false;
+      if (G.planets[p].own !== s) { // contested: stay on your half, near your foothold
+        const mine = G.planets[p].spots.filter(q => q.own === s);
+        if (!mine.some(q => dist(q.x, q.y, sn.x, sn.y) < 520)) return false;
+        if (C.b[p].some(b => b.s !== s && B[b.t].dom === 'g' && b.t !== 'road' && dist(b.x, b.y, sn.x, sn.y) < 200)) return false;
+      }
+      return true;
+    }
+    if (sn.out) return false;
+    return !C.b[p].some(b => B[b.t].dom === 's' && dist(b.x, b.y, sn.x, sn.y) < (b.s === s ? B[b.t].r + d.r + 40 : 700));
+  };
+  S.build = function (t, s, p, x, y) {
+    const d = B[t];
+    if (G.cr[s] < d.cost || !S.valid(t, s, p, x, y)) return null;
+    const sn = S.snap(t, x, y);
+    G.cr[s] -= d.cost; G.stats.built[s]++;
+    const b = mkB(t, s, p, sn.x, sn.y, 0); b.hp = d.hp * 0.3;
+    cache(); return b;
+  };
+  S.lineCells = function (x0, y0, x1, y1) {
+    let i = OC.cellI(x0), j = OC.cellI(y0); const i1 = OC.cellI(x1), j1 = OC.cellI(y1); const out = [[i, j]];
+    while ((i !== i1 || j !== j1) && out.length < 30) {
+      const ex = Math.abs(i1 - i), ey = Math.abs(j1 - j);
+      // 4-connected so walls have no diagonal gaps
+      const tx = (i - OC.cellI(x0)), ty = (j - OC.cellI(y0)), DX = i1 - OC.cellI(x0), DY = j1 - OC.cellI(y0);
+      if (ex && (!ey || Math.abs((tx + Math.sign(DX)) * DY - ty * DX) <= Math.abs(tx * DY - (ty + Math.sign(DY)) * DX))) i += Math.sign(DX); else j += Math.sign(DY);
+      out.push([i, j]);
+    }
+    return out.map(([a, b]) => ({ x: OC.cellC(a), y: OC.cellC(b) }));
+  };
+  S.sell = function (b) { if (b.t === 'hq') return; G.cr[b.s] += Math.round(B[b.t].cost * 0.5); for (const q of b.q) G.cr[b.s] += U[q].cost; b.hp = 0; b.sold = 1; cleanup(); };
+  S.producer = function (t, s, p) {
+    let best = null;
+    for (const b of C.b[p]) if (b.s === s && b.t === U[t].from && b.pr >= 1 && b.q.length < 5 && (!best || b.q.length < best.q.length)) best = b;
+    return best;
+  };
+  S.train = function (t, s, p, b) {
+    b = b || S.producer(t, s, p);
+    if (!b || b.q.length >= 5 || G.cr[s] < U[t].cost) return false;
+    G.cr[s] -= U[t].cost; b.q.push(t); return true;
+  };
+  const onRoad = b => { const n = B[b.t].size; for (let i = -1; i <= n; i++) for (let j = -1; j <= n; j++) { const c = C.grid[b.p].get((b.cx + i) * 100 + b.cy + j); if (c && c.t === 'road' && c.pr >= 1) return true; } return false; };
+
+  function recruit(t, s, p, x, y) {
+    const d = U[t].dom;
+    const caps = G.offs.filter(o => o.s === s && o.d === d && o.l === 2);
+    const cnt = o => (C.grp[o.id] || []).length;
+    let here = caps.filter(o => o.p === p && !o.tr && (o.dest == null || o.dest === p)).sort((a, b) => cnt(a) - cnt(b));
+    let o = here[0];
+    if (!o || cnt(o) >= 8) {
+      const empty = caps.find(o => !cnt(o));
+      if (empty) { o = empty; o.p = p; o.tr = null; o.dest = p; o.wait = 0; o.fall = 0; o.tasks = []; }
+      else if (!o && caps.length < 10) {
+        // raise a new captain under the general with the fewest, or a new general
+        const m = S.master(s, d); const gens = S.kids(m).slice().sort((a, b) => S.kids(a).length - S.kids(b).length);
+        let gen = gens.find(g => S.kids(g).length < 3);
+        if (!gen && gens.length < 4) { gen = mkOff(s, d, 1, m.id); gen.p = p; }
+        if (gen) { o = mkOff(s, d, 2, gen.id); o.p = p; o.dest = p; cache(); }
+      }
+    }
+    if (!o) { // ferry the reinforcement to the weakest captain
+      o = caps.slice().sort((a, b) => cnt(a) - cnt(b))[0];
+      const c = center(C.grp[o.id]); x = c.x; y = c.y;
+    }
+    const u = spawnAt(o, t, x, y, cnt(o) % 6);
+    if (d === 'g') fixPos(u);
+    o.next = 0; C.off[o.up].next = Math.min(C.off[o.up].next, G.t + 1);
+    cache(); return u;
+  }
+  function fixPos(u) { const r = Math.hypot(u.x, u.y); if (r > 820) { u.x *= 820 / r; u.y *= 820 / r; } }
+
+  // ---------- feed ----------
+  S.say = function (o, icon, text, p, d, imp) {
+    if (o.s !== 0) return;
+    const key = icon + (p == null ? '' : p);
+    const cd = imp > 1 ? 1 : imp ? 25 : 60;
+    if (o.cool[key] && G.t - o.cool[key] < cd) return;
+    G.fc = G.fc || {};
+    const gk = icon + p;
+    if (imp < 2 && G.fc[gk] && G.t - G.fc[gk] < (imp ? 15 : 45)) return;
+    if (!imp && G.t - (G.fl || 0) < 6) return;
+    G.fc[gk] = G.t; G.fl = G.t;
+    o.cool[key] = G.t;
+    const e = { t: G.t, o: o.id, who: S.title(o), l: o.l, icon, text, p: p == null ? -1 : p, d: d || o.d, imp: imp || 0 };
+    G.feed.push(e); if (G.feed.length > 60) G.feed.shift();
+    (o.log = o.log || []).push({ t: G.t, icon, text }); if (o.log.length > 6) o.log.shift();
+    o.bub = { icon, t: G.t };
+    S.events.push(e);
+  };
+  const PN = p => OC.PLANETS[p].name;
+  function spotName(p, x, y) {
+    const sp = G.planets[p].spots; let bi = 0;
+    sp.forEach((q, i) => { if (dist(q.x, q.y, x, y) < dist(sp[bi].x, sp[bi].y, x, y)) bi = i; });
+    if (dist(sp[bi].x, sp[bi].y, x, y) < 160) return ['west post', 'center', 'east post'][bi];
+    if (Math.abs(y) > Math.abs(x) * 0.8) return y < 0 ? 'north ridge' : 'south ridge';
+    return x < 0 ? 'west flank' : 'east flank';
+  }
+  S.spotName = spotName;
+
+  // ---------- orders ----------
+  OC.TASK_I = { attack: '⚔️', defend: '🛡️', scout: '👁️', reserve: '🪑' };
+  OC.PURPOSE = { g: { attack: 'Take the planet', defend: 'Keep the enemy out', scout: 'Watch for enemies', reserve: 'Be ready to help' }, s: { attack: 'Win the orbit', defend: 'Guard the orbit', scout: 'Watch the lanes', reserve: 'Be ready to jump' } };
+  // order: {d, k, p, x, y, prio, who}
+  S.order = function (s, ord) {
+    const t = { id: id(), s, d: ord.d, k: ord.k, p: ord.p, x: ord.x == null ? null : ord.x, y: ord.y == null ? null : ord.y, prio: ord.prio || 1, who: ord.who || 0, at: G.t, why: ord.why || OC.PURPOSE[ord.d][ord.k] };
+    if (t.x != null && t.d === 'g') t.why = (t.k === 'attack' ? 'Seize ' : t.k === 'defend' ? 'Hold ' : 'Watch ') + spotName(t.p, t.x, t.y);
+    G.tasks = G.tasks.filter(q => !(q.s === s && q.d === t.d && ((t.who && q.who === t.who) || (q.p === t.p && (q.x == null) === (t.x == null) && (q.x == null || dist(q.x, q.y, t.x, t.y) < 150)))));
+    G.tasks.push(t);
+    const mine = G.tasks.filter(q => q.s === s && q.d === t.d);
+    if (mine.length > 4) G.tasks.splice(G.tasks.indexOf(mine[0]), 1);
+    const m = S.master(s, t.d);
+    think(m, true);
+    return t;
+  };
+  S.cancel = function (tid) { const t = G.tasks.find(q => q.id === tid); if (!t) return; G.tasks.splice(G.tasks.indexOf(t), 1); think(S.master(t.s, t.d), true); };
+
+  // ---------- the one commander template ----------
+  // Every level: read tasks -> expand at own resolution -> split direct subordinates -> pass down.
+  function think(o, cascade) {
+    o.next = G.t + [10, 6, 3][o.l] + rnd() * 2;
+    const kids = o.l < 2 ? S.kids(o).filter(k => S.strength(k) > 0) : elements(o);
+    if (!kids.length) { o.tasks = o.l ? o.tasks : []; o.plan = null; return; }
+    let subs = EXPAND[o.l](o, kids);
+    if (!subs.length) return;
+    subs.sort((a, b) => (b.prio + (b.opt ? 0 : 2) + (b.w || 0)) - (a.prio + (a.opt ? 0 : 2) + (a.w || 0)));
+    subs = subs.slice(0, kids.length > 3 ? 3 : 4);
+    if (kids.length > 4) subs = subs.slice(0, 3);
+    const total = kids.reduce((a, k) => a + str(k), 0);
+    // pinned assignments (player named an officer)
+    const fixed = {}, free = [];
+    for (const k of kids) { const f = subs.findIndex(q => q.who && q.who === k.id); if (f >= 0) fixed[k.id] = f; else free.push(k); }
+    const open = subs.map((q, i) => i).filter(i => !Object.values(fixed).includes(i));
+    let assign = Object.assign({}, fixed);
+    if (free.length) {
+      const use = open.length ? open : subs.map((q, i) => i);
+      const tasks = use.map(i => { const q = subs[i]; return { key: q.key, x: q.bx, y: q.by, prio: q.prio, need: Math.max(0.5, q.need || total / use.length), threat: q.threat || 0, q: q.q == null ? 0.7 : q.q, opt: q.opt, cap: q.cap }; });
+      const units = free.map(k => { const c = bpos(o, k); return { id: k.id, str: str(k), x: c.x, y: c.y, prev: k.prev }; });
+      const res = reserveFor(o, subs);
+      let top = [];
+      if (units.length <= 5) top = OC.Brain.plan(units, tasks, res, (ax, ay, bx, by) => dist(ax, ay, bx, by), { support: 15, slack: 1 });
+      if (!top.length) top = [{ a: units.map((_, i) => i % tasks.length), score: 0.5, f: {} }];
+      units.forEach((u, i) => { assign[u.id] = top[0].a[i] < 0 ? -1 : use[top[0].a[i]]; });
+      o.plan = { alts: top.map(a => ({ score: a.score, f: a.f, split: tasks.map((t, i) => ({ k: subs[use[i]].k, label: subs[use[i]].label, n: a.a.filter(v => v === i).length })).concat(a.a.includes(-1) ? [{ k: 'reserve', label: 'Reserve', n: 1 }] : []) })) };
+      o.res = res;
+    } else o.plan = { alts: [] };
+    for (const k of kids) {
+      const i = assign[k.id];
+      const q = i < 0 ? Object.assign({ key: 'R', k: 'reserve', why: OC.PURPOSE[o.d].reserve, prio: 1 }, o.res.task) : subs[i];
+      k.prev = q.key;
+      const task = { key: q.key, k: q.k, p: q.p, x: q.x, y: q.y, prio: q.prio, why: q.why, label: q.label, src: q.src || 0, role: q.role || '' };
+      if (o.l < 2) {
+        const changed = !k.tasks[0] || k.tasks[0].key !== task.key;
+        k.tasks = [task];
+        // extra player tasks on the same planet ride along
+        if (q.more) k.tasks = k.tasks.concat(q.more);
+        if (o.l === 0) k.p = q.p;
+        if (changed && o.l === 0 && G.t > 1 && q.k !== 'reserve') S.say(k, OC.TASK_I[q.k], verb(q) + ' ' + PN(q.p), q.p, o.d, q.src ? 1 : 0);
+        else if (changed && o.l === 1 && G.t > 1 && q.k !== 'reserve' && rnd() < 0.5) S.say(o, OC.TASK_I[q.k], verb(q) + ' ' + q.label, q.p, o.d);
+        if (changed || cascade) think(k, true);
+      } else applyElement(o, k, task);
+    }
+  }
+  S.think = think;
+  const verb = q => ({ attack: q.role === 'flank' ? 'flanking' : 'attacking', defend: 'holding', scout: 'scouting', reserve: 'in reserve at' })[q.k];
+  const str = k => k.units ? k.units.reduce((a, u) => a + ustr(u), 0) : S.strength(k);
+  const gpos = p => ({ x: OC.PLANETS[p].u * 90, y: OC.PLANETS[p].v * 60 });
+  const lscale = d => d === 'g' ? 1 / 25 : 1 / 60;
+  function bpos(o, k) {
+    if (o.l === 0) return gpos(Math.max(0, S.where(k)));
+    if (o.l === 1) { const p = o.tasks[0] ? o.tasks[0].p : 0; const here = (C.grp[k.id] || []); if (k.p !== p || k.tr) return { x: 0, y: 0 }; const c = center(here), f = lscale(o.d); return { x: c.x * f, y: c.y * f }; }
+    const c = center(k.units), f = lscale(o.d); return { x: c.x * f, y: c.y * f };
+  }
+  function sub(o, q) {
+    if (o.l === 0) { const g = gpos(q.p); q.bx = g.x; q.by = g.y; q.label = q.label || PN(q.p); }
+    else { const f = lscale(o.d); q.bx = q.x * f; q.by = q.y * f; }
+    q.why = q.why || OC.PURPOSE[o.d][q.k];
+    return q;
+  }
+  function threatAt(p, d, s, x, y, r) { let t = 0; for (const u of C[d][p]) if (u.s !== s && dist(u.x, u.y, x, y) < r) t += ustr(u); return t; }
+  function homeOf(s, d, p) {
+    const dir = s ? 1 : -1;
+    if (d === 'g') { const hq = C.b[p].find(b => b.s === s && b.t === 'hq'); if (hq) return { x: hq.x - dir * 200, y: hq.y }; const sp = G.planets[p].spots.find(q => q.own === s); return sp ? { x: sp.x, y: sp.y } : { x: dir * 560, y: 0 }; }
+    const st = C.b[p].find(b => b.s === s && B[b.t].dom === 's'); if (st) return { x: st.x * 1.05, y: st.y * 1.05 };
+    return { x: dir * 1700, y: 0 };
+  }
+
+  const EXPAND = [
+    // Master: thinks in planets and lanes
+    function (o, kids) {
+      const s = o.s, e = other(s), d = o.d, out = [], byP = {};
+      const total = S.strength(o);
+      const mine = G.tasks.filter(t => t.s === s && t.d === d);
+      for (const t of mine) {
+        const th = S.force(t.p, d, e);
+        const key = 'T' + t.id;
+        const q = sub(o, { key, k: t.k, p: t.p, x: t.x, y: t.y, prio: t.prio, why: t.why, src: t.id, who: t.who, threat: th, need: t.k === 'scout' ? 1 : Math.max(total * 0.3, th * 1.3), cap: t.k === 'scout' ? 1 : 0, w: 1 });
+        if (!t.who && byP[t.p] && !byP[t.p].who) { (byP[t.p].more = byP[t.p].more || []).push({ key, k: t.k, p: t.p, x: t.x, y: t.y, prio: t.prio, why: t.why, src: t.id, label: PN(t.p) }); byP[t.p].prio = Math.max(byP[t.p].prio, t.prio); continue; }
+        if (!t.who) byP[t.p] = q; out.push(q);
+      }
+      // support requests from the other branch: ground waiting on orbit
+      const auto = [];
+      const add = (p, k, w, why, extra) => { if (byP[p] || out.some(q => q.p === p && q.k === k)) return; const th = S.force(p, d, e); const q = sub(o, Object.assign({ key: 'A' + k + p, k, p, x: null, y: null, prio: 1, why, threat: th, need: Math.max(2, th * 1.2), w }, extra)); byP[p] = q; auto.push(q); };
+      if (d === 's') for (const t of G.tasks) if (t.s === s && t.d === 'g' && t.k === 'attack' && S.force(t.p, 's', e) > 0.2) add(t.p, 'attack', 0.9, 'Clear orbit for the landing', { prio: t.prio });
+      const autoOn = G.auto[s] || !mine.length;
+      G.planets.forEach((pl, p) => {
+        const me = C.str[p][d][s], th = S.force(p, d, e);
+        const presence = d === 'g' ? (pl.own === s || pl.spots.some(q => q.own === s)) : (pl.own === s || C.b[p].some(b => b.s === s));
+        const cur = kids.some(k => k.tasks[0] && k.tasks[0].p === p) ? 0.25 : 0;
+        if (presence && th > 0.3) add(p, pl.own === s ? 'defend' : 'attack', 0.5 + cur + Math.min(0.4, th / 20) + (p === 0 || p === 8 ? 0.5 : 0), pl.own === s ? 'Throw back the invaders' : 'Win the ' + PN(p) + ' front');
+        else if (autoOn) {
+          const near = OC.ADJ[p].some(n => G.planets[n].own === s || C.str[n][d][s] > 0);
+          if (!near) return;
+          if (d === 'g' && pl.own !== s) {
+            const blocked = S.orbitCtl(p) === e ? -0.5 : 0;
+            add(p, 'attack', (pl.own < 0 ? 0.45 : 0.1) + cur + blocked - th / 40, pl.own < 0 ? 'Claim ' + PN(p) : 'Invade ' + PN(p), { need: Math.max(3, th * 1.5) });
+          }
+          if (d === 's' && pl.own !== s && (th > 0.3 || C.str[p].g[s] > 0 || G.offs.some(x => x.s === s && x.d === 'g' && x.l === 2 && x.dest === p && x.wait))) add(p, 'attack', 0.3 + cur - th / 40, 'Open the way at ' + PN(p), { need: Math.max(2, th * 1.4) });
+        }
+      });
+      auto.sort((a, b) => b.w - a.w);
+      const room = Math.max(0, Math.min(kids.length, 4) - out.length);
+      const picked = autoOn ? auto.slice(0, Math.min(room, kids.length > 2 ? kids.length - (kids.length > 3 ? 1 : 0) : kids.length)) : auto.filter(q => q.k === 'defend' || q.why.startsWith('Clear')).slice(0, room);
+      for (const q of picked) { if (out.length && !q.why.startsWith('Clear')) q.opt = 1; out.push(q); }
+      if (!out.length || (out.every(q => q.k === 'scout'))) {
+        let hp = s ? 8 : 0; if (G.planets[hp].own !== s) { const f = G.planets.findIndex(pl => pl.own === s); hp = f >= 0 ? f : Math.max(0, S.where(kids[0])); }
+        out.push(sub(o, { key: 'H' + hp, k: 'defend', p: hp, x: null, y: null, prio: 1, need: 2, threat: 0, why: 'Guard the homeworld' }));
+      }
+      return out;
+    },
+    // General / Admiral: regions and key spots
+    function (o, kids) {
+      const out = [], s = o.s, e = other(s), d = o.d;
+      const total = S.strength(o);
+      for (const t of o.tasks) {
+        const p = t.p, pl = G.planets[p];
+        const mk = (key, k, x, y, label, ex) => out.push(sub(o, Object.assign({ key: t.key + ':' + key, k, p, x, y, prio: t.prio, why: t.why, src: t.src, label, threat: threatAt(p, d, s, x, y, d === 'g' ? 320 : 900), need: total / Math.max(1, kids.length) }, ex)));
+        if (d === 'g') {
+          if (t.x != null) {
+            const nm = spotName(p, t.x, t.y);
+            if (t.k === 'attack') {
+              mk('m', 'attack', t.x, t.y, nm, { w: 1, need: total * 0.6 });
+              if (o.tasks.length === 1) { const h = homeOf(s, d, p); const a = Math.atan2(t.y - h.y, t.x - h.x) + 1.4; mk('f', 'attack', ...cl(t.x + Math.cos(a) * 200, t.y + Math.sin(a) * 200), nm, { role: 'flank', opt: 1, cap: 1 }); }
+            } else if (t.k === 'defend') {
+              // purpose: if the spot is overrun, fall back toward base and block
+              const th = threatAt(p, d, s, t.x, t.y, 300);
+              if (th > total * 1.8 && th > 3) { const h = homeOf(s, d, p); mk('fb', 'defend', (t.x + h.x) / 2, (t.y + h.y) / 2, 'fallback line', { w: 1, need: total }); S.say(o, '↩️', nm + ' overrun, blocking behind it', p, d, 1); }
+              else mk('m', 'defend', t.x, t.y, nm, { w: 1, need: total });
+            } else mk('m', 'scout', t.x, t.y, nm, { cap: 1, need: 1, w: 1 });
+            continue;
+          }
+          const foes = pl.spots.map((q, i) => i).filter(i => pl.spots[i].own !== s);
+          const own = pl.spots.map((q, i) => i).filter(i => pl.spots[i].own === s);
+          const nm = i => ['west post', 'center', 'east post'][i];
+          const h = homeOf(s, d, p);
+          if (t.k === 'attack') {
+            foes.sort((a, b) => dist(h.x, h.y, pl.spots[a].x, pl.spots[a].y) - dist(h.x, h.y, pl.spots[b].x, pl.spots[b].y));
+            foes.slice(0, 2).forEach((i, n) => { const q = pl.spots[i]; const th = threatAt(p, d, s, q.x, q.y, 320); mk('s' + i, 'attack', q.x, q.y, nm(i), { w: 1 - n * 0.5, need: Math.max(total * 0.5, th * 1.2), opt: n ? 1 : 0 }); });
+            if (!foes.length) { const en = C.g[p].filter(u => u.s !== s); const c = en.length ? center(en) : pl.spots[1]; mk('clr', en.length ? 'attack' : 'defend', c.x, c.y, spotName(p, c.x, c.y), { w: 1, need: total }); }
+            else if (own.length && kids.length > 1) { const i = own[0], q = pl.spots[i]; const th = threatAt(p, d, s, q.x, q.y, 350); if (th > 1) mk('g' + i, 'defend', q.x, q.y, nm(i), { w: 0.8, need: th, cap: 1 }); }
+          } else if (t.k === 'defend') {
+            const en = C.g[p].filter(u => u.s !== s);
+            const list = own.length ? own : [1];
+            list.map(i => ({ i, th: threatAt(p, d, s, pl.spots[i].x, pl.spots[i].y, 450) })).sort((a, b) => b.th - a.th || dist(pl.spots[a.i].x, 0, 0, 0) - dist(pl.spots[b.i].x, 0, 0, 0)).slice(0, 2)
+              .forEach(({ i, th }, n) => mk('d' + i, 'defend', pl.spots[i].x, pl.spots[i].y, nm(i), { w: 1 - n * 0.4, threat: th, need: Math.max(total / 2, th), opt: n ? 1 : 0 }));
+            if (en.length && !own.some(i => threatAt(p, d, s, pl.spots[i].x, pl.spots[i].y, 450) > 0)) { const c = center(en); mk('int', 'attack', Math.round(c.x / 150) * 150, Math.round(c.y / 150) * 150, spotName(p, c.x, c.y), { w: 1.2, need: total * 0.6 }); }
+          } else if (t.k === 'scout') mk('sc', 'scout', 0, -450, 'north ridge', { cap: 1, need: 1 });
+          else mk('r', 'reserve', h.x, h.y, 'base', { need: total });
+        } else {
+          const en = C.s[p].filter(u => u.s !== s);
+          const defs = C.b[p].filter(b => b.s !== s && B[b.t].dom === 's');
+          const h = homeOf(s, d, p);
+          if (t.k === 'attack' || (t.k === 'defend' && en.length)) {
+            if (t.x != null && t.k === 'attack') { mk('m', 'attack', t.x, t.y, 'marked sector', { w: 1, need: total }); continue; }
+            // cluster enemies into up to 2 sectors
+            const secs = [];
+            for (const u of en) { let c = secs.find(c => dist(c.x, c.y, u.x, u.y) < 1000); if (!c) secs.push(c = { x: u.x, y: u.y, l: [] }); c.l.push(u); }
+            secs.sort((a, b) => b.l.length - a.l.length);
+            secs.slice(0, 2).forEach((c, n) => { const m = center(c.l); const quad = sector(m.x, m.y); const th = c.l.reduce((a, u) => a + ustr(u), 0); mk('e' + quad, 'attack', m.x, m.y, quad + ' sector', { w: 1 - n * 0.4, threat: th, need: Math.max(total * 0.6, th * 1.2), opt: n ? 1 : 0 }); });
+            if (!secs.length) { if (defs.length && t.k === 'attack') { const b = defs[0]; mk('b', 'attack', b.x, b.y, 'enemy stations', { need: total }); } else mk('o', 'defend', h.x, h.y, 'high orbit', { need: total }); }
+          } else if (t.k === 'defend') {
+            const x = t.x != null ? t.x : h.x, y = t.x != null ? t.y : h.y;
+            mk('d', 'defend', x, y, sector(x, y) + ' sector', { w: 1, need: total * 0.6 });
+            if (t.x == null) { const a = Math.atan2(y, x) + 2.2; mk('d2', 'defend', Math.cos(a) * 1700, Math.sin(a) * 1700, sector(Math.cos(a), Math.sin(a)) + ' sector', { opt: 1, cap: 1 }); }
+          } else if (t.k === 'scout') mk('sc', 'scout', t.x != null ? t.x : 0, t.x != null ? t.y : -2100, 'outer orbit', { cap: 1, need: 1 });
+          else mk('r', 'reserve', h.x, h.y, 'dock', { need: total });
+        }
+      }
+      if (out.length && out.every(q => q.k === 'scout') && kids.length > 1) { const p = o.tasks[0].p, h = homeOf(s, d, p); out.push(sub(o, { key: 'stay', k: 'defend', p, x: h.x, y: h.y, prio: 1, label: 'base', need: total, opt: 1 })); }
+      return out;
+    },
+    // Captain / Commodore: local positions
+    function (o, els) {
+      const t = o.tasks[0]; if (!t || o.tr || o.p !== t.p) return [];
+      const d = o.d, f = d === 'g' ? 1 : 3.2, total = str({ units: C.grp[o.id] });
+      const c = center(C.grp[o.id]);
+      let a = Math.atan2(t.y - c.y, t.x - c.x); if (dist(c.x, c.y, t.x, t.y) < 80 * f) a = o.s ? Math.PI : 0;
+      const at = (fw, sd) => { let x = t.x + (Math.cos(a) * fw - Math.sin(a) * sd) * f, y = t.y + (Math.sin(a) * fw + Math.cos(a) * sd) * f; return d === 'g' ? cl(x, y) : ring(x, y); };
+      const th = threatAt(t.p, d, o.s, t.x, t.y, 300 * f);
+      const mk = (key, k, pos, label, ex) => sub(o, Object.assign({ key, k, p: t.p, x: pos[0], y: pos[1], prio: 1, why: t.why, label, threat: th, need: total / els.length, role: key }, ex));
+      const side = o.id % 2 ? 1 : -1;
+      if (t.k === 'attack') return [mk('push', 'attack', at(0, 0), 'main push', { w: 1 }), mk('flank', 'attack', at(-20, 130 * side), 'flank', { opt: 1, q: 0.8 }), mk('cover', 'attack', at(-110, -60 * side), 'fire support', { opt: 1, q: 0.9, threat: th * 0.5 })];
+      if (t.k === 'scout') return [mk('watch', 'scout', at(-60, 0), 'lookout', {})];
+      return [mk('line', t.k, at(30, 0), 'front line', { w: 1 }), mk('left', t.k, at(0, 110), 'left wing', { opt: 1, q: 0.8 }), mk('right', t.k, at(0, -110), 'right wing', { opt: 1, q: 0.8 })];
+    },
+  ];
+  function cl(x, y) { const r = Math.hypot(x, y); return r > 760 ? [x * 760 / r, y * 760 / r] : [x, y]; }
+  function ring(x, y) { const r = Math.hypot(x, y) || 1; const n = clamp(r, 1250, 2300); return [x / r * n, y / r * n]; }
+  const sector = (x, y) => Math.abs(x) > Math.abs(y) ? (x < 0 ? 'west' : 'east') : (y < 0 ? 'north' : 'south');
+  function reserveFor(o, subs) {
+    if (o.l === 2 || subs.every(q => q.k === 'reserve')) return null;
+    const q = subs[0];
+    if (o.l === 0) {
+      let best = -1, bs = 1e9;
+      G.planets.forEach((pl, p) => { if (pl.own !== o.s) return; const sc = subs.reduce((a, t) => a + OC.hops[p][t.p], 0); if (sc < bs) { bs = sc; best = p; } });
+      if (best < 0) return null; const g = gpos(best);
+      return { x: g.x, y: g.y, q: 0.8, reach: 120, task: { p: best, x: null, y: null, label: PN(best) } };
+    }
+    const h = homeOf(o.s, o.d, q.p), f = lscale(o.d);
+    return { x: h.x * f, y: h.y * f, q: 0.8, reach: 60, task: { p: q.p, x: h.x, y: h.y, label: 'reserve' } };
+  }
+  function elements(o) {
+    const us = C.grp[o.id] || []; if (!us.length) return [];
+    const n = Math.min(3, us.length); const els = [];
+    o.elPrev = o.elPrev || {};
+    for (let i = 0; i < n; i++) els.push({ id: 'e' + i, i, units: [], get prev() { return o.elPrev[i]; }, set prev(v) { o.elPrev[i] = v; } });
+    us.forEach((u, i) => { u.el = i % n; els[i % n].units.push(u); });
+    return els;
+  }
+  function applyElement(o, el, t) {
+    const f = o.d === 'g' ? 55 : 140;
+    el.units.forEach((u, i) => { const a = i * 2.4 + el.i; const r = i ? f : 0; u.tx = t.x + Math.cos(a) * r; u.ty = t.y + Math.sin(a) * r; u.role = t.k; });
+  }
+
+  // ---------- roll-up reports ----------
+  function rollup(o) {
+    const r = { n: 0, hp: 0, max: 0, str: 0, threat: 0, lost: 0, req: [], fronts: {}, st: 'idle', moving: 0 };
+    if (o.l === 2) {
+      const us = C.grp[o.id] || [];
+      for (const u of us) { r.n++; r.hp += u.hp; r.max += U[u.t].hp; r.str += ustr(u); }
+      r.lost = o.lost;
+      const t = o.tasks[0];
+      if (!r.n) r.st = 'empty';
+      else if (o.wait) { r.st = 'blocked'; r.req.push({ i: '🚀', text: 'Need orbit cleared at ' + PN(o.dest), p: o.dest, d: 's' }); }
+      else if (o.tr) { r.st = 'moving'; r.moving = r.n; }
+      else {
+        const c = center(us); r.threat = threatAt(o.p, o.d, o.s, c.x, c.y, o.d === 'g' ? 350 : 900);
+        const org = us.reduce((a, u) => a + u.org, 0) / us.length;
+        r.st = o.fall ? 'retreat' : r.threat > 0.2 ? (org < 0.45 ? 'pinned' : 'fight') : t ? (t.k === 'attack' ? 'advance' : t.k === 'scout' ? 'scout' : 'hold') : 'idle';
+        if (r.threat > r.str * 1.5 && r.threat > 2) r.req.push({ i: '🆘', text: 'Outnumbered at ' + PN(o.p), p: o.p, d: o.d });
+        if (r.hp / r.max < 0.45) r.req.push({ i: '➕', text: 'Need reinforcements at ' + PN(o.p), p: o.p, d: o.d });
+      }
+      if (r.n) { const p = o.tr ? o.dest : o.p; r.fronts[p] = { p, str: r.str, st: r.st }; }
+      // local reports upward
+      if (o.pst !== r.st && G.t > 3 && r.n) {
+        const up = C.off[o.up];
+        if (r.st === 'fight' && o.pst !== 'pinned' && o.pst !== 'retreat') S.say(up, '👁️', 'contact at ' + PN(o.p), o.p);
+        if (r.st === 'pinned' && rnd() < 0.3) S.say(o, '📌', 'pinned down on ' + PN(o.p), o.p);
+        o.pst = r.st;
+      } else o.pst = r.st;
+    } else {
+      const rank = { empty: 0, idle: 1, hold: 2, scout: 3, moving: 4, advance: 5, blocked: 6, fight: 7, pinned: 8, retreat: 9 };
+      for (const k of S.kids(o)) {
+        const c = rollup(k);
+        r.n += c.n; r.hp += c.hp; r.max += c.max; r.str += c.str; r.lost += c.lost; r.moving += c.moving;
+        for (const q of c.req) if (!r.req.some(z => z.i === q.i && z.p === q.p)) r.req.push(q);
+        for (const p in c.fronts) { const f = c.fronts[p]; const m = r.fronts[p] = r.fronts[p] || { p: +p, str: 0, st: 'idle' }; m.str += f.str; if (rank[f.st] > rank[m.st]) m.st = f.st; }
+        if (rank[c.st] > rank[r.st]) r.st = c.st;
+      }
+      for (const p in r.fronts) { const f = r.fronts[p]; f.threat = S.force(+p, o.d, other(o.s)); r.threat += f.threat; }
+      if (o.l === 1) {
+        const q = r.req.find(q => q.i === '🆘'); if (q) S.say(o, '🆘', 'outnumbered at ' + PN(q.p) + ', need help', q.p, o.d, 1);
+        const w = r.req.find(q => q.i === '🚀'); if (w) S.say(o, '❌', 'can\'t land on ' + PN(w.p) + ', orbit held', w.p, 's', 1);
+      }
+    }
+    r.pct = r.max ? r.hp / r.max : 0;
+    o.rep = r; return r;
+  }
+  S.rollupAll = () => { for (const o of G.offs) if (o.l === 0) rollup(o); };
+
+  // ---------- movement between planets ----------
+  function travel(o, dt) {
+    const us = C.grp[o.id]; if (!us || !us.length) { o.tr = null; o.wait = 0; return; }
+    const t = o.tasks[0]; if (t) o.dest = t.p;
+    if (o.tr) {
+      o.tr.k += dt / (o.d === 's' ? 14 : 18);
+      if (o.tr.k >= 1) {
+        const to = o.tr.to, from = o.tr.from; o.tr = null; o.p = to;
+        const A = OC.pos[from], Bp = OC.pos[to], a = Math.atan2(A.y - Bp.y, A.x - Bp.x);
+        if (o.d === 's') us.forEach((u, i) => { u.x = Math.cos(a) * 2200 + Math.cos(i * 2.4) * 120; u.y = Math.sin(a) * 2200 + Math.sin(i * 2.4) * 120; u.tx = u.x; u.ty = u.y; });
+        else if (S.orbitCtl(to) === other(o.s) && G.planets[to].own !== o.s || (o.dest !== to)) {
+          if (o.dest !== to) { o.tr = { from: to, to: OC.nextHop(to, o.dest), k: 0 }; return; }
+          o.wait = 1; o.tr = { from, to, k: 0.97, hold: 1 }; return;
+        } else land(o, us);
+        o.next = 0; cache();
+      }
+      return;
+    }
+    if (o.dest == null || o.dest === o.p) { o.wait = 0; o.emb = 0; return; }
+    // don't abandon a fight instantly; gather first
+    o.emb = (o.emb || 0) + dt;
+    if (o.emb < 3) return;
+    if (o.d === 'g' && S.orbitCtl(o.p) === other(o.s)) { o.wait = 1; return; }
+    o.wait = 0; o.emb = 0; o.fall = 0;
+    o.tr = { from: o.p, to: OC.nextHop(o.p, o.dest), k: 0 };
+    cache();
+  }
+  function land(o, us) {
+    o.wait = 0; o.emb = 0;
+    const h = homeOf(o.s, 'g', o.p);
+    us.forEach((u, i) => { u.x = h.x + Math.cos(i * 2.4) * 70; u.y = h.y + Math.sin(i * 2.4) * 70; fixPos(u); u.tx = u.x; u.ty = u.y; fx.push({ k: 'drop', p: o.p, x: u.x, y: u.y, s: o.s, t: 0, T: 1.5 }); });
+    if (G.planets[o.p].own !== o.s) S.say(C.off[o.up], '🪂', 'landed on ' + PN(o.p), o.p, 'g', 1);
+    else if (o.s === 1 && G.planets[o.p].own === 0) S.say(S.master(0, 'g'), '🚨', 'enemy landing on ' + PN(o.p), o.p, 'g', 1);
+  }
+
+  // ---------- combat ----------
+  function nearest(list, s, x, y, r) { let best = null, bd = r; for (const u of list) { if (u.s === s || u.hp <= 0) continue; const d = dist(x, y, u.x, u.y); if (d < bd) { bd = d; best = u; } } return best; }
+  function nearB(p, d, s, x, y, r, walls) { let best = null, bd = r; for (const b of C.b[p]) { if (b.s === s || b.hp <= 0 || B[b.t].dom !== d || b.t === 'road' || (!walls && b.t === 'wall')) continue; const dd = dist(x, y, b.x, b.y); if (dd < bd) { bd = dd; best = b; } } return best; }
+  function shielded(p, s, x, y) { for (const b of C.b[p]) if (b.t === 'shield' && b.s === s && b.pr >= 1 && dist(b.x, b.y, x, y) < B.shield.dome) return true; return false; }
+  function cover(p, u) {
+    let m = 1;
+    for (const g of OC.terrain[p].groves) if (dist(g.x, g.y, u.x, u.y) < g.r) { m = 0.8; break; }
+    const i = OC.cellI(u.x), j = OC.cellI(u.y);
+    for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = C.grid[p].get((i + a) * 100 + j + b); if (c && c.s === u.s && c.t === 'wall') { m *= 0.7; break; } }
+    if (shielded(p, u.s, u.x, u.y)) m *= 0.5;
+    return m;
+  }
+  function hurt(p, tgt, dmg, src) {
+    if (tgt.o) {
+      if (U[tgt.t].dom === 'g') dmg *= cover(p, tgt);
+      tgt.hp -= dmg; tgt.org = Math.max(0, tgt.org - dmg / U[tgt.t].hp * 2.2); tgt.hit = G.t;
+    } else { if (B[tgt.t].dom === 'g' && shielded(p, tgt.s, tgt.x, tgt.y)) dmg *= 0.5; tgt.hp -= dmg * 1.3; tgt.hit = G.t; }
+  }
+  function shoot(p, d, src, tgt, dmg) {
+    hurt(p, tgt, dmg, src);
+    G.planets[p].heat[d] = Math.min(1, G.planets[p].heat[d] + 0.08);
+    if (S.view === p && fx.length < 400) fx.push({ k: 'shot', d, p, x: src.x, y: src.y, x2: tgt.x + (rnd() - 0.5) * 16, y2: tgt.y + (rnd() - 0.5) * 16, s: src.s, t: 0, T: 0.35, big: src.t === 'veh' || src.t === 'cruiser' || !src.o });
+  }
+  function moveU(u, p, tx, ty, dt, mul) {
+    const D = U[u.t]; let dx = tx - u.x, dy = ty - u.y; const L = Math.hypot(dx, dy);
+    if (L < 6) return null;
+    let sp = D.speed * (mul || 1);
+    if (D.dom === 'g') { const c = cellAt(p, u.x, u.y); if (c && c.t === 'road') sp *= 1.7; }
+    const st = Math.min(L, sp * dt); dx /= L; dy /= L;
+    if (D.dom === 's') {
+      // steer around the planet
+      const r = Math.hypot(u.x, u.y);
+      if (r < 1350 && (dx * u.x + dy * u.y) < 0) { const sg = (u.x * dy - u.y * dx) > 0 ? 1 : -1; dx = -u.y / r * sg + u.x / r * 0.3; dy = u.x / r * sg + u.y / r * 0.3; }
+      u.x += dx * st; u.y += dy * st;
+      const r2 = Math.hypot(u.x, u.y); if (r2 < 1150) { u.x *= 1150 / r2; u.y *= 1150 / r2; }
+    } else {
+      const blocked = (x, y) => { const c = cellAt(p, x, y); if (c && c.s !== u.s && c.t !== 'road' && c.hp > 0) return c; for (const r of OC.terrain[p].rocks) if (dist(x, y, r.x, r.y) < r.r) return r; return null; };
+      const ahead = blocked(u.x + dx * 25, u.y + dy * 25);
+      if (ahead && !blocked(u.x, u.y)) {
+        if (ahead.t && u.role === 'attack') return ahead;
+        const sg = u.slide || (u.slide = u.id % 2 ? 1 : -1);
+        const nx = -dy * sg, ny = dx * sg;
+        if (blocked(u.x + nx * 25, u.y + ny * 25)) { u.slide = -sg; if (ahead.t) return ahead; }
+        else { dx = nx; dy = ny; }
+      }
+      u.x += dx * st; u.y += dy * st; fixPos(u);
+    }
+    turn(u, Math.atan2(dy, dx), dt);
+    return null;
+  }
+  function turn(u, a, dt) { let d = a - u.a; d = Math.atan2(Math.sin(d), Math.cos(d)); u.a += clamp(d, -4 * dt, 4 * dt); }
+
+  function fight(p, d, dt) {
+    const list = C[d][p]; if (!list.length) return;
+    const rev = rnd() < 0.5;
+    for (let ui = 0; ui < list.length; ui++) {
+      const u = list[rev ? list.length - 1 - ui : ui];
+      const D = U[u.t], o = C.off[u.o];
+      u.cd -= dt;
+      const en = nearest(list, u.s, u.x, u.y, D.range * 1.6);
+      let tgt = en && dist(u.x, u.y, en.x, en.y) < D.range ? en : null;
+      let tx = u.tx, ty = u.ty, mul = 1;
+      const leash = d === 'g' ? 260 : 700;
+      if (o.fall) { const h = homeOf(u.s, d, p); tx = h.x + (u.id % 5 - 2) * 30; ty = h.y + (u.id % 3 - 1) * 40; mul = 1.3; }
+      else if (en && u.role !== 'scout') {
+        const de = dist(u.x, u.y, en.x, en.y);
+        if (de < D.range * (d === 's' ? 0.95 : 0.8)) { tx = u.x; ty = u.y; if (d === 's') { const a = Math.atan2(u.y - en.y, u.x - en.x) + 0.5; tx = en.x + Math.cos(a) * de; ty = en.y + Math.sin(a) * de; mul = 0.35; } }
+        else if (u.role === 'attack' || dist(en.x, en.y, u.tx, u.ty) < leash + D.range * 0.5) { tx = en.x; ty = en.y; }
+      } else if (!en && u.role === 'attack') {
+        const b = nearB(p, d, u.s, u.x, u.y, d === 'g' ? 450 : 3000);
+        if (b && (d === 's' || dist(u.x, u.y, u.tx, u.ty) < 200 || G.planets[p].spots.every(q => q.own === u.s))) { if (dist(u.x, u.y, b.x, b.y) > D.range * 0.8) { tx = b.x; ty = b.y; } else { tx = u.x; ty = u.y; } }
+      }
+      if (d === 's' && !en && !o.fall && dist(u.x, u.y, tx, ty) < 200) { tx += Math.cos(G.t * 0.2 + u.id) * 60; ty += Math.sin(G.t * 0.2 + u.id) * 60; mul = 0.3; }
+      const wall = moveU(u, p, tx, ty, dt, mul);
+      if (!tgt && !o.fall) tgt = wall || nearB(p, d, u.s, u.x, u.y, D.range);
+      if (tgt) {
+        if (!o.fall) turn(u, Math.atan2(tgt.y - u.y, tgt.x - u.x), dt);
+        if (u.cd <= 0) { u.cd = 0.8 + rnd() * 0.6; shoot(p, d, u, tgt, D.dps * 1.1 * (0.6 + 0.4 * u.org) * (o.fall ? 0.4 : 1)); }
+      }
+      if (!u.hit || G.t - u.hit > 5) { u.org = Math.min(1, u.org + dt * 0.05); if (G.planets[p].own === u.s || o.fall || !en) u.hp = Math.min(D.hp, u.hp + D.hp * dt * 0.006); }
+    }
+    // separation
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j]; const m = (U[a.t].r + U[b.t].r) * (d === 's' ? 2.2 : 1.15); const dx = b.x - a.x, dy = b.y - a.y; const L = Math.hypot(dx, dy);
+      if (L < m && L > 0.01) { const k = (m - L) * 0.5 * Math.min(1, dt * 4) / L; a.x -= dx * k; a.y -= dy * k; b.x += dx * k; b.y += dy * k; }
+    }
+  }
+  function morale(o) {
+    const us = C.grp[o.id]; if (!us || !us.length || o.tr) return;
+    const org = us.reduce((a, u) => a + u.org, 0) / us.length;
+    if (!o.fall && org < 0.3) {
+      o.fall = 1; const up = C.off[o.up];
+      const n = o.lost - (o.lostRep || 0); o.lostRep = o.lost;
+      S.say(up, n ? '💀' : '↩️', (n ? n + (o.d === 's' ? ' ship' : ' squad') + (n > 1 ? 's' : '') + ' lost, ' : '') + 'pulling back', o.p, o.d, n >= 2 ? 1 : 0);
+      up.next = G.t;
+    } else if (o.fall && org > 0.85) { o.fall = 0; o.next = 0; }
+  }
+
+  function buildings(dt) {
+    const inc = [0, 0];
+    for (const pl of G.planets) { if (pl.own >= 0) inc[pl.own] += 2; else for (const q of pl.spots) if (q.own >= 0) inc[q.own] += 0.3; }
+    for (const b of G.blds) {
+      const D = B[b.t];
+      if (b.pr < 1) { const k = dt / D.time; b.pr = Math.min(1, b.pr + k); b.hp = Math.min(D.hp, b.hp + D.hp * 0.7 * k); if (b.pr >= 1 && b.s === 0 && !D.line) S.events.push({ built: b }); continue; }
+      if (D.line) continue;
+      if (b.rdT == null || G.t > b.rdT) { b.rd = D.dom === 'g' && onRoad(b) ? 1 : 0; b.rdT = G.t + 5; }
+      const boost = b.rd ? 1.25 : 1;
+      if (D.inc) inc[b.s] += D.inc * boost;
+      if (b.hp < D.hp && (!b.hit || G.t - b.hit > 10)) b.hp = Math.min(D.hp, b.hp + D.hp * 0.01 * dt);
+      if (D.dps) {
+        b.cd -= dt;
+        if (b.cd <= 0) { const t = nearest(C[D.dom][b.p], b.s, b.x, b.y, D.range); b.cd = 1; if (t) { b.a = Math.atan2(t.y - b.y, t.x - b.x); shoot(b.p, D.dom, b, t, D.dps); } }
+      }
+      if (b.q.length) {
+        b.qt += dt * boost;
+        const t = b.q[0];
+        if (b.qt >= U[t].time) { b.qt = 0; b.q.shift(); const dir = b.s ? -1 : 1; recruit(t, b.s, b.p, b.x + (D.dom === 'g' ? dir * 90 : 0), b.y + (D.dom === 'g' ? 0 : 160)); }
+      }
+    }
+    inc[1] *= [0.7, 1, 1.3][G.diff];
+    G.inc = inc; G.cr[0] += inc[0] * dt; G.cr[1] += inc[1] * dt;
+  }
+
+  function territory(dt) {
+    G.planets.forEach((pl, p) => {
+      pl.heat.g = Math.max(0, pl.heat.g - dt * 0.15); pl.heat.s = Math.max(0, pl.heat.s - dt * 0.15);
+      for (const q of pl.spots) {
+        const n = [0, 0]; for (const u of C.g[p]) if (dist(u.x, u.y, q.x, q.y) < 150) n[u.s] += U[u.t].str;
+        const s = n[0] && !n[1] ? 0 : n[1] && !n[0] ? 1 : -1;
+        if (s < 0) { if (pl.own >= 0 && !n[other(pl.own)] && C.str[p].g[other(pl.own)] < 0.1) { q.c = clamp(q.c + (pl.own ? -1 : 1) * dt * 0.03, -1, 1); if (Math.abs(q.c) > 0.6 && (q.c > 0) === (pl.own === 0)) q.own = pl.own; } continue; }
+        q.c = clamp(q.c + (s ? -1 : 1) * dt * 0.06 * Math.min(2, 0.7 + n[s] * 0.2), -1, 1);
+        const was = q.own;
+        if (q.own === 0 && q.c <= 0) q.own = -1; if (q.own === 1 && q.c >= 0) q.own = -1;
+        if (q.c >= 0.6) q.own = 0; if (q.c <= -0.6) q.own = 1;
+        if (was !== q.own && q.own >= 0) {
+          const cap = G.offs.find(o => o.s === 0 && o.d === 'g' && o.l === 1 && S.where(o) === p) || S.master(0, 'g');
+          if (q.own === 0) S.say(cap, '✅', spotName(p, q.x, q.y) + ' taken on ' + PN(p), p, 'g', 1);
+          else S.say(cap, '🚩', 'lost ' + spotName(p, q.x, q.y) + ' on ' + PN(p), p, 'g', 1);
+        }
+      }
+      for (const s of [0, 1]) {
+        if (pl.own === s) continue;
+        const held = pl.spots.filter(q => q.own === s).length;
+        if (held === 3 || (held >= 2 && C.str[p].g[other(s)] < 0.1 && !C.b[p].some(b => b.s !== s && b.t === 'hq'))) {
+          pl.flip += dt;
+          if (pl.flip > 8) capture(p, s);
+        }
+      }
+      if (!pl.spots.every(q => q.own === pl.spots[0].own) && pl.spots.some(q => q.own === pl.own)) pl.flip = 0;
+      // bombardment
+      const oc = S.orbitCtl(p);
+      if (oc >= 0 && C.str[p].s[oc] > 1) {
+        pl.bomb[oc] -= dt;
+        if (pl.bomb[oc] <= 0) {
+          const want = pl.bombOn === oc || G.offs.some(o => o.s === oc && o.d === 's' && o.l === 2 && o.p === p && !o.tr && o.tasks[0] && o.tasks[0].k === 'attack');
+          const foes = C.g[p].filter(u => u.s !== oc);
+          const tgt = foes[Math.floor(rnd() * foes.length)] || C.b[p].find(b => b.s !== oc && B[b.t].dom === 'g' && !B[b.t].line);
+          if (want && tgt) { bombard(p, oc, tgt.x, tgt.y); pl.bomb[oc] = pl.bombOn === oc ? 4 : 9; } else pl.bomb[oc] = 3;
+        }
+      }
+    });
+  }
+  function bombard(p, s, x, y) {
+    for (const u of C.g[p]) if (u.s !== s && dist(u.x, u.y, x, y) < 90) hurt(p, u, 22);
+    for (const b of C.b[p]) if (b.s !== s && B[b.t].dom === 'g' && b.t !== 'road' && dist(b.x, b.y, x, y) < 90) hurt(p, b, 30);
+    if (S.view === p) fx.push({ k: 'bomb', d: 'g', p, x, y, s, t: 0, T: 1.2 });
+    G.planets[p].heat.g = Math.min(1, G.planets[p].heat.g + 0.3);
+  }
+  S.canBomb = (p, s) => S.orbitCtl(p) === s && C.str[p].s[s] > 1;
+  function capture(p, s) {
+    const pl = G.planets[p]; const was = pl.own; pl.own = s; pl.flip = 0;
+    for (const q of pl.spots) { q.own = s; q.c = s ? -1 : 1; }
+    for (const b of C.b[p]) if (b.s !== s && B[b.t].dom === 'g') { if (b.t === 'road') b.s = s; else { b.hp = 0; } }
+    cleanup();
+    if (!C.b[p].some(b => b.s === s && b.t === 'hq')) { const q = pl.spots[s ? 2 : 0]; const spot = findSpot('hq', s, p, q.x, q.y); if (spot) mkB('hq', s, p, spot.x, spot.y, 1); cache(); }
+    const m = S.master(0, 'g'); m.cool = {};
+    S.say(m, s === 0 ? '🏆' : '💥', s === 0 ? PN(p) + ' is ours!' : PN(p) + ' has fallen', p, 'g', 2);
+    for (const o of G.offs) if (o.l === 0) o.next = G.t + 1;
+    const cnt = [0, 1].map(k => G.planets.filter(q => q.own === k).length);
+    if (!cnt[1] || (G.planets[8].own === 0)) G.over = 0; else if (!cnt[0] || G.planets[0].own === 1) G.over = 1;
+  }
+  function findSpot(t, s, p, x, y) {
+    for (let r = 0; r < 700; r += 60) for (let a = 0; a < 6.28; a += r ? 60 / r : 7) { const X = x + Math.cos(a) * r, Y = y + Math.sin(a) * r; if (S.valid(t, s, p, X, Y)) return S.snap(t, X, Y); }
+    return null;
+  }
+  S.findSpot = findSpot;
+  function findOrbit(t, s, p) {
+    const a0 = s ? 0 : Math.PI;
+    for (let i = 0; i < 40; i++) { const a = a0 + (i % 2 ? 1 : -1) * Math.floor(i / 4) * 0.4, R = OC.RINGS[(i >> 1) % 2]; const x = Math.cos(a) * R, y = Math.sin(a) * R; if (S.valid(t, s, p, x, y)) return { x, y }; }
+    return null;
+  }
+  S.findOrbit = findOrbit;
+
+  function cleanup() {
+    let ch = false;
+    for (const u of G.units) if (u.hp <= 0) {
+      ch = true; const o = C.off[u.o]; o.lost++; G.stats.kills[other(u.s)]++;
+      if (S.view === o.p) fx.push({ k: 'boom', d: U[u.t].dom, p: o.p, x: u.x, y: u.y, s: u.s, t: 0, T: 0.9, r: U[u.t].r * 2 });
+    }
+    for (const b of G.blds) if (b.hp <= 0) { ch = true; if (!b.sold && S.view === b.p) fx.push({ k: 'boom', d: B[b.t].dom, p: b.p, x: b.x, y: b.y, s: b.s, t: 0, T: 1.2, r: (B[b.t].r || B[b.t].size * 30) * 1.6 }); }
+    if (ch) { G.units = G.units.filter(u => u.hp > 0); G.blds = G.blds.filter(b => b.hp > 0); cache(); }
+  }
+
+  function expire() {
+    G.tasks = G.tasks.filter(t => {
+      const pl = G.planets[t.p], age = G.t - t.at; let done = false;
+      if (t.k === 'attack' && age > 5) {
+        if (t.d === 'g') done = t.x == null ? pl.own === t.s : (age > 20 && threatAt(t.p, 'g', t.s, t.x, t.y, 250) === 0 && threatAt(t.p, 'g', other(t.s), t.x, t.y, 200) > 0 && !pl.spots.some(q => q.own !== t.s && dist(q.x, q.y, t.x, t.y) < 150));
+        else done = S.force(t.p, 's', other(t.s)) < 0.1 && S.force(t.p, 's', t.s) > 0 && age > 15;
+      }
+      if (t.k === 'scout' && age > 90) done = true;
+      if (done) { const o = G.offs.find(o => o.l === 1 && o.tasks.some(q => q.src === t.id)) || S.master(t.s, t.d); S.say(o, '✅', (t.d === 's' ? 'orbit clear at ' : 'done at ') + PN(t.p), t.p, t.d, 1); S.master(t.s, t.d).next = G.t; }
+      return !done;
+    });
+  }
+
+  // ---------- strategic AI (red, and optional blue quartermaster) ----------
+  function economy(s, budget) {
+    const spend = c => G.cr[s] - c >= budget;
+    const mineB = G.blds.filter(b => b.s === s);
+    const count = (t, p) => mineB.filter(b => b.t === t && (p == null || b.p === p)).length;
+    const owned = G.planets.map((pl, i) => i).filter(i => G.planets[i].own === s);
+    const units = G.units.filter(u => u.s === s);
+    const ng = units.filter(u => U[u.t].dom === 'g').length, ns = units.length - ng;
+    const cap = 14 + owned.length * 7;
+    const tryB = (t, p) => { if (!spend(B[t].cost)) return false; let sp; if (B[t].dom === 'g') { const h = homeOf(s, 'g', p); const hq = C.b[p].find(b => b.s === s && b.t === 'hq') || h; sp = findSpot(t, s, p, hq.x + (rnd() - 0.5) * 400, hq.y + (rnd() - 0.5) * 500); } else sp = findOrbit(t, s, p); return sp && S.build(t, s, p, sp.x, sp.y); };
+    if (owned.length) {
+      const p = owned[Math.floor(rnd() * owned.length)];
+      if (count('mine') < 4 + owned.length * 1.5 && count('mine', p) < 3 && tryB('mine', p)) return;
+      if (!count('barracks', p) && tryB('barracks', p)) return;
+      if (count('shipyard') < 2 && tryB('shipyard', p)) return;
+      if (count('factory') < 2 && tryB('factory', p)) return;
+      if (rnd() < 0.25) { const t = ['turret', 'platform', 'harvester', 'shield', 'station'][Math.floor(rnd() * 5)]; if (count(t, p) < (t === 'turret' || t === 'platform' ? 3 : 1) && tryB(t, p)) return; }
+    }
+    for (let i = 0; i < 2; i++) {
+      const wantS = ns < cap * 0.6 && (ns < ng * 0.6 || ng >= cap);
+      if (!wantS && ng >= cap) return;
+      const t = wantS ? (rnd() < 0.35 ? 'cruiser' : 'corv') : (rnd() < 0.35 && count('factory') ? 'veh' : 'inf');
+      if (!spend(U[t].cost)) return;
+      // prefer producers near the action
+      const prods = mineB.filter(b => b.t === U[t].from && b.pr >= 1 && b.q.length < 2);
+      if (!prods.length) continue;
+      const score = b => -Math.abs(OC.PLANETS[b.p].u - (s ? -0.2 : 0.2)) + rnd() * 0.8;
+      prods.sort((a, b) => score(b) - score(a));
+      S.train(t, s, prods[0].p, prods[0]);
+    }
+  }
+  S.economy = economy;
+
+  let slow = 0;
+  S.step = function (dt) {
+    if (G.over >= 0) return;
+    G.t += dt;
+    for (const o of G.offs) { if (G.t >= o.next) think(o, false); if (o.l === 2) travel(o, dt); }
+    for (let p = 0; p < G.planets.length; p++) { fight(p, 'g', dt); fight(p, 's', dt); }
+    buildings(dt); territory(dt); cleanup();
+    slow -= dt;
+    if (slow <= 0) {
+      slow = 1;
+      for (const o of G.offs) if (o.l === 2) morale(o);
+      expire(); S.rollupAll();
+      G.ai[1] -= 1; if (G.ai[1] <= 0) { G.ai[1] = 4; economy(1, 50); }
+      if (G.qm) { G.ai[0] -= 1; if (G.ai[0] <= 0) { G.ai[0] = 4; economy(0, G.qm === 2 ? 50 : 300); } }
+    }
+  };
+})(window.OC);
