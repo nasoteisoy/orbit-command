@@ -299,6 +299,7 @@
     ts.forEach((t, i) => emoji(OC.TASK_I[t.k], sx + ring + 10, sy - 8 + i * 16, 13));
     if (ts.some(t => t.prio > 1)) emoji('⭐', sx + ring + 24, sy - 8, 10);
     if (contested) emoji('💥', sx - ring - 10, sy - 4, 13);
+    if (pl.intel && pl.intel[0] > G.t) emoji('🎯', sx - ring - 10, sy + 12, 12);
     g.globalAlpha = 1;
   }
 

@@ -254,6 +254,15 @@
     if (!gen.tasks[0]) S.master(o.s, o.d).next = G.t;
     cache(); return u;
   }
+  // scouts mark targets: +15% damage on that world for a minute
+  function intel() {
+    for (const o of G.offs) {
+      if (o.l !== 2 || o.tr || !o.tasks[0] || o.tasks[0].k !== 'scout' || o.tasks[0].p !== o.p || !C.grp[o.id]) continue;
+      const pl = G.planets[o.p]; pl.intel = pl.intel || [0, 0];
+      if (pl.intel[o.s] < G.t) S.say(C.off[o.up], '🎯', PN(o.p) + ' scouted, targets marked', o.p, o.d, 1);
+      pl.intel[o.s] = G.t + 60;
+    }
+  }
   function deliver() {
     if (!G.reinf.length) return;
     G.reinf = G.reinf.filter(r => {
@@ -703,7 +712,7 @@
     return m;
   }
   function hurt(p, tgt, dmg, src) {
-    if (src && src.o) { const vs = OC.VS[src.t]; if (tgt.o && vs && vs[tgt.t]) dmg *= vs[tgt.t]; if (!tgt.o && U[src.t].vsB) dmg *= U[src.t].vsB; const gen = C.off[C.off[src.o].up]; dmg *= (1 + 0.06 * S.rank(gen)) * (1 + 0.08 * G.tech[src.s][U[src.t].dom]); }
+    if (src && src.o) { const vs = OC.VS[src.t]; if (tgt.o && vs && vs[tgt.t]) dmg *= vs[tgt.t]; if (!tgt.o && U[src.t].vsB) dmg *= U[src.t].vsB; const gen = C.off[C.off[src.o].up]; dmg *= (1 + 0.06 * S.rank(gen)) * (1 + 0.08 * G.tech[src.s][U[src.t].dom]) * (G.planets[p].intel && G.planets[p].intel[src.s] > G.t ? 1.15 : 1); }
     if (tgt.o) {
       if (U[tgt.t].dom === 'g') { dmg *= cover(p, tgt); if (G.planets[p].own === tgt.s) dmg *= OC.PLANETS[p].tr === 'cap' ? 0.7 : OC.PLANETS[p].tr === 'fort' ? 0.8 : 0.85; }
       tgt.hp -= dmg; if (tgt.hp <= 0 && src && src.o) gainXp(C.off[C.off[src.o].up], U[tgt.t].str); tgt.org = Math.max(0, tgt.org - dmg / U[tgt.t].hp * 2.2); tgt.hit = G.t;
@@ -1028,7 +1037,7 @@
     if (slow <= 0) {
       slow = 1;
       for (const o of G.offs) if (o.l === 2) morale(o);
-      expire(); deliver(); militia(); S.rollupAll(); strategy(1); if (G.qm === 2) strategy(0);
+      expire(); deliver(); intel(); militia(); S.rollupAll(); strategy(1); if (G.qm === 2) strategy(0);
       G.ai[1] -= 1; if (G.ai[1] <= 0) { G.ai[1] = 4; economy(1, 50); }
       if (G.qm) { G.ai[0] -= 1; if (G.ai[0] <= 0) { G.ai[0] = 4; economy(0, G.qm === 2 ? 50 : 250); } }
     }
