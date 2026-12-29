@@ -74,7 +74,7 @@
       key += ts.map(t => t.id).join() + G.qm + G.auto[0];
       h = '<button data-a="qm" class="' + (G.qm ? 'on' : '') + '" title="Officers spend spare credits">🤖<span>Auto-buy</span><em>' + (G.qm ? 'ON' : 'OFF') + '</em></button>' +
         '<button data-a="auto" class="' + (G.auto[0] ? 'on' : '') + '" title="Officers pick their own fights">🧠<span>Initiative</span><em>' + (G.auto[0] ? 'ON' : 'OFF') + '</em></button>' +
-        '<button data-a="log">📜<span>Log</span><em>&nbsp;</em></button><i class="sep"></i>' +
+        '<button data-a="tree">🌳<span>Chain</span><em>&nbsp;</em></button><button data-a="tech">🔬<span>Upgrades</span><em>&nbsp;</em></button><button data-a="log">📜<span>Log</span><em>&nbsp;</em></button><i class="sep"></i>' +
         ts.map(t => '<button data-t="' + t.id + '" title="Cancel order">' + OC.TASK_I[t.k] + '<span>' + domI(t.d) + PN(t.p) + '</span><em>✕</em></button>').join('');
     } else {
       const can = S.canBuildOn(0, p, L), bomb = S.canBomb(p, 0) && G.planets[p].own !== 0;
@@ -97,6 +97,8 @@
     else if (b.dataset.a === 'qm') { G.qm = G.qm ? 0 : 1; toast(G.qm ? '🤖 Officers buy with spare credits' : '🤖 You buy everything'); }
     else if (b.dataset.a === 'auto') { G.auto[0] = !G.auto[0]; toast(G.auto[0] ? '🧠 Officers pick their own fights' : '🧠 Officers wait for your orders'); }
     else if (b.dataset.a === 'log') openPanel({ log: 1 });
+    else if (b.dataset.a === 'tree') openPanel({ tree: 1 });
+    else if (b.dataset.a === 'tech') openPanel({ tech: 1 });
     else if (b.dataset.a === 'bomb') { const pl = G.planets[p]; pl.bombOn = pl.bombOn === 0 ? -1 : 0; pl.bomb[0] = 0; toast(pl.bombOn === 0 ? '☄️ Bombarding ' + PN(p) : '☄️ Bombardment off'); }
     else {
       const t = b.dataset.b;
@@ -274,7 +276,9 @@
   function drawPanel() {
     const pn = UI.panel; if (!pn || hold) return; let h = '';
     const X = '<i class="sp"></i><button class="x" data-a="x">✕</button>';
-    if (pn.menu) h = '<h3>☰ Menu' + X + '</h3><div class="row"><button data-a="mute">' + (audio.muted ? '🔇 Sound off' : '🔊 Sound on') + '</button></div><div class="row"><button data-a="qm">🤖 Auto-buy: ' + (S.G.qm ? 'ON' : 'OFF') + '</button><button data-a="auto">🧠 Initiative: ' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div><div class="row"><button data-a="quit">💾 Save & quit</button></div><ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold all 3 posts to take a planet</li><li><span>🚀</span>Clear the orbit before landing</li><li><span>🎖️</span>⭐ First sends two officers</li><li><span>🏅</span>Officers earn ★ from victories</li><li><span>💥</span>Tanks beat squads, artillery breaks bases</li><li><span>🚀</span>Frigate › Corvette › Cruiser › Frigate</li><li><span>🔒</span>Hold 6 worlds to storm the capital</li></ul>';
+    if (pn.menu) h = '<h3>☰ Menu' + X + '</h3><div class="row"><button data-a="mute">' + (audio.muted ? '🔇 Sound off' : '🔊 Sound on') + '</button></div><div class="row"><button data-a="qm">🤖 Auto-buy: ' + (S.G.qm ? 'ON' : 'OFF') + '</button><button data-a="auto">🧠 Initiative: ' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div><div class="row"><button data-a="tree">🌳 Chain</button><button data-a="tech">🔬 Upgrades</button><button data-a="log">📜 Log</button></div><div class="row"><button data-a="quit">💾 Save & quit</button></div><ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold all 3 posts to take a planet</li><li><span>🚀</span>Clear the orbit before landing</li><li><span>🎖️</span>⭐ First sends two officers</li><li><span>🏅</span>Officers earn ★ from victories</li><li><span>💥</span>Tanks beat squads, artillery breaks bases</li><li><span>🚀</span>Frigate › Corvette › Cruiser › Frigate</li><li><span>🔒</span>Hold 6 worlds to storm the capital</li></ul>';
+    else if (pn.tech) h = '<h3>🔬 Upgrades' + X + '</h3>' + [['g', '🪖', 'Army weapons', '+8% ground damage'], ['s', '🚀', 'Fleet weapons', '+8% ship damage'], ['e', '💰', 'Industry', '+12% income']].map(([k, i, n, d]) => { const l = S.G.tech[0][k], c = S.techCost(0, k); return '<div class="it"><span style="font-size:22px">' + i + '</span><div class="g">' + n + ' <span style="color:#ffd166">' + '●'.repeat(l) + '○'.repeat(5 - l) + '</span><small>' + d + '</small></div><button class="go" data-u="' + k + '" ' + (c && S.G.cr[0] >= c ? '' : 'disabled') + '>' + (c ? '💰' + c : 'MAX') + '</button></div>'; }).join('');
+    else if (pn.tree) h = '<h3>🌳 Chain of command' + X + '</h3><div class="tree"><div class="tn">👑 You</div>' + ['g', 's'].map(d => node(S.master(0, d))).join('') + '</div>';
     else if (pn.log) h = '<h3>📜 Command log' + X + '</h3>' + (S.G.feed.slice().reverse().map(e => '<div class="it" data-j="' + e.p + ',' + e.d + '"><span>' + e.icon + '</span><div class="g">' + e.text + '<small>' + e.who + ' · ' + clock(e.t) + '</small></div></div>').join('') || '<p>Nothing yet.</p>');
     else {
       const o = S.off(pn.o), r = o.rep; if (!r) return;
@@ -283,6 +287,7 @@
       h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + (S.rank(o) ? ' <span style="color:#ffd166">' + '★'.repeat(S.rank(o)) + '</span>' : '') + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', 'Field command'][o.l] + '</div></div></div>';
       h += '<div class="say">“' + summary(o) + '”</div>';
       h += '<div class="stats"><div>' + r.n + '<small>' + (o.d === 'g' ? 'Units' : 'Ships') + '</small></div><div>' + Math.round(r.pct * 100) + '%<small>Health</small></div><div class="r">' + Math.round(r.threat) + '<small>Threat</small></div><div>' + r.lost + '<small>Lost</small></div></div>';
+      if (o.l === 0) h += '<div class="row chips">' + ['🐢 Cautious', '⚖️ Balanced', '🔥 Aggressive'].map((n, i) => '<button style="flex:1" data-p="' + i + '" class="' + (S.G.post[o.d] === i ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
       if (r.req.length) h += '<div class="sec">Requests</div>' + r.req.slice(0, 4).map((q, i) => '<div class="it"><span>' + q.i + '</span><div class="g" data-j="' + q.p + ',' + q.d + '">' + q.text + '</div><button class="go" data-r="' + i + '">👍 Send</button></div>').join('');
       if (o.l === 0) {
         const F = Object.values(r.fronts).sort((a, b) => b.threat - a.threat);
@@ -295,14 +300,21 @@
     }
     if (h !== panelHTML) { panelHTML = h; $('panel').innerHTML = h; }
   }
+  function node(o) {
+    const r = o.rep; if (!r || (o.l === 2 && !r.n)) return ''; const t = o.tasks[0];
+    return '<div class="tb"><div class="tn" data-o="' + o.id + '">' + (o.l ? '' : domI(o.d) + ' ') + '<b>' + S.title(o) + '</b> ' + ST[r.st][0] + ' <span class="b">' + r.n + '</span>' + (t && o.l ? ' <small>' + OC.TASK_I[t.k] + ' ' + (o.l === 1 ? PN(t.p) : t.label) + '</small>' : '') + '</div>' + (o.l < 2 ? S.kids(o).map(node).join('') : '') + '</div>';
+  }
   const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
   $('panel').onclick = e => {
-    const el = e.target.closest('[data-a],[data-o],[data-j],[data-r]'); if (!el) return; hold = false; const a = el.dataset.a;
+    const el = e.target.closest('[data-a],[data-o],[data-j],[data-r],[data-u],[data-p]'); if (!el) return; hold = false; const a = el.dataset.a;
     if (a === 'x') return closePanel();
+    if (a === 'tree' || a === 'tech' || a === 'log') return openPanel({ [a]: 1 });
     if (a === 'mute') { audio.setMuted(!audio.muted); audio.unlock(); }
     if (a === 'qm') S.G.qm = S.G.qm ? 0 : 1;
     if (a === 'auto') S.G.auto[0] = !S.G.auto[0];
     if (a === 'quit') { UI.save(); UI.run = false; closeAll(); $('hud').hidden = true; $('start').hidden = false; $('bCont').hidden = !hasSave(); return; }
+    if (el.dataset.u && S.research(0, el.dataset.u)) { audio.alarm(); toast('🔬 Upgrade complete'); }
+    if (el.dataset.p) S.setPost(S.off(UI.panel.o).d, +el.dataset.p);
     if (el.dataset.o) return openPanel({ o: +el.dataset.o });
     if (el.dataset.r) {
       const q = S.off(UI.panel.o).rep.req[+el.dataset.r];
@@ -314,6 +326,15 @@
     drawPanel(); refresh();
   };
 
+  const HINTS = [['🔥 Tap here or zoom into a burning planet', () => V.layer() !== 'gal'], ['🎖️ Tap a Grand officer to hear his report', () => UI.panel && UI.panel.o], ['⚔️ Tap any spot and give an order', () => S.G.tasks.some(t => !t.s)], ['🏗️ Go to 🪐 Aurelia and build something', () => S.G.stats.built[0] > (UI.b0 || 0)]];
+  $('hint').onclick = () => { const i = S.G.hint || 0; if (i === 0) hot(); else if (i === 1) openPanel({ o: S.master(0, 'g').id }); else if (i === 3) { closeAll(); V.go(0, 'g'); } else S.G.hint = i + 1; };
+  function hints() {
+    const G = S.G; let i = G.hint || 0;
+    if (i === 3 && UI.b0 == null) UI.b0 = G.stats.built[0];
+    if (HINTS[i] && HINTS[i][1]()) { G.hint = ++i; UI.b0 = G.stats.built[0]; }
+    const show = !!HINTS[i] && !UI.panel && !UI.tool && $('pop').hidden && G.t < 600;
+    $('hint').hidden = !show; if (show && $('hint').textContent !== HINTS[i][0]) $('hint').textContent = HINTS[i][0];
+  }
   // ---------- HUD ----------
   let mHTML = '';
   function refresh() {
@@ -335,7 +356,7 @@
       h += '<div class="mcard ' + (r.req.some(q => q.i === '🆘') ? 'alert' : '') + '" data-o="' + o.id + '"><div class="t">' + domI(d) + ' ' + S.title(o) + '</div><div class="s"><span>' + ST[r.st][0] + '</span><span class="b">■' + r.n + '</span><span>🔥' + F + '</span>' + (r.req.length ? '<span>❗' + r.req.length + '</span>' : '') + '</div>' + hpBar(r.pct) + '</div>';
     }
     if (h !== mHTML) { mHTML = h; $('masters').innerHTML = h; }
-    drawBar();
+    drawBar(); hints();
   }
   UI.refresh = refresh;
   $('masters').onclick = e => { const c = e.target.closest('[data-o]'); if (!c) return; if (UI.panel && UI.panel.o === +c.dataset.o) closePanel(); else openPanel({ o: +c.dataset.o }); };
@@ -352,18 +373,21 @@
   // ---------- loop ----------
   V.init(cv); S.create();
   window.addEventListener('resize', () => V.resize());
-  let last = performance.now(), acc = 0, tick = 0, saveT = 0;
+  let slowF = 0, last = performance.now(), acc = 0, tick = 0, saveT = 0;
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     V.paused = UI.paused;
     if (UI.run) {
-      if (!UI.paused) { acc += dt * S.G.speed; let n = 0; while (acc >= 0.1 && n++ < 8) { S.step(0.1); acc -= 0.1; } if (n >= 8) acc = 0; }
+      if (!UI.paused) { acc += dt * S.G.speed; let n = 0; while (acc >= 0.1 && n++ < 8) { for (const u of S.G.units) { u.px = u.x; u.py = u.y; } S.step(0.1); acc -= 0.1; } if (n >= 8) acc = 0; }
+      V.alpha = UI.paused ? 1 : Math.min(1, acc / 0.1);
       while (S.events.length) feed(S.events.shift());
       tick -= dt; if (tick <= 0) { tick = 0.4; refresh(); drawPanel(); }
       saveT += dt; if (saveT > 8) { saveT = 0; UI.save(); }
       if (S.G.over >= 0) { UI.run = false; localStorage.removeItem(KEY); closeAll(); const w = S.G.over === 0; $('endI').textContent = w ? '🏆' : '💥'; $('endT').textContent = w ? 'Victory' : 'Defeat'; $('endS').textContent = '⏱ ' + clock(S.G.t) + '   💥 ' + S.G.stats.kills[0] + '   💀 ' + S.G.stats.kills[1]; $('end').hidden = false; }
     } else if (!$('start').hidden) { S.step(0.05); S.events.length = 0; if (S.G.over >= 0) S.create(); }
     V.draw(dt);
+    // drop resolution on slow devices
+    if (UI.run && !V.lowQ) { slowF = dt > 0.04 ? slowF + 1 : Math.max(0, slowF - 0.5); if (slowF > 90) { V.lowQ = 1; V.maxDpr = 1; V.resize(); } }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);

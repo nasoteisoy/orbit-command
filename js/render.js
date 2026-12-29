@@ -58,6 +58,14 @@
     x.restore();
     return terr[p] = c;
   }
+  const mip = {};
+  function terrFor(p, rp) { if (rp * dpr > 140) return terrain(p); if (!mip[p]) { const c = mk(256); c.getContext('2d').drawImage(terrain(p), 0, 0, 256, 256); mip[p] = c; } return mip[p]; }
+  let bgc = null;
+  function backdrop() {
+    if (!bgc) { bgc = mk(Math.ceil(V.W * 1.2), Math.ceil(V.H * 1.2)); const x = bgc.getContext('2d'), ns = Math.max(bgc.width, bgc.height); x.drawImage(neb, 0, 0, ns, ns); x.fillStyle = '#cfe0ff'; for (const s of stars) { x.globalAlpha = 0.3 + 0.45 * s.d; x.fillRect(s.x * bgc.width, s.y * bgc.height, s.s, s.s); } }
+    const mx = (bgc.width - V.W) / 2, my = (bgc.height - V.H) / 2;
+    g.drawImage(bgc, -mx - clamp(V.cam.x * 0.003, -mx, mx), -my - clamp(V.cam.y * 0.003, -my, my));
+  }
   let shade, clouds;
   function initShade() {
     shade = mk(256); let x = shade.getContext('2d');
@@ -73,7 +81,7 @@
   V.init = function (c) { cv = c; g = c.getContext('2d'); initBg(); initShade(); V.resize(); V.home(true); };
   V.resize = function () {
     V.W = window.innerWidth; V.H = window.innerHeight; V.m = Math.min(V.W, V.H);
-    dpr = Math.min(window.devicePixelRatio || 1, 2); cv.width = V.W * dpr; cv.height = V.H * dpr;
+    dpr = Math.min(window.devicePixelRatio || 1, V.maxDpr || 2); bgc = null; cv.width = V.W * dpr; cv.height = V.H * dpr;
     const portrait = V.H > V.W * 1.1;
     if (portrait !== V.portrait) { const had = V.portrait != null; V.portrait = portrait; OC.layout(portrait); if (had) V.home(true); }
     const b = OC.bounds, pad = 2600;
@@ -152,13 +160,7 @@
     V.time += dt; updCam(dt);
     const G = S.G, C = S.cache(), z = V.cam.z;
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
-    const ns = Math.max(V.W, V.H) * 1.3;
-    g.drawImage(neb, (V.W - ns) / 2 - V.cam.x * 0.004, (V.H - ns) / 2 - V.cam.y * 0.004, ns, ns);
-    for (const s of stars) {
-      const px = (((s.x * V.W - V.cam.x * 0.01 * s.d) % V.W) + V.W) % V.W, py = (((s.y * V.H - V.cam.y * 0.01 * s.d) % V.H) + V.H) % V.H;
-      g.globalAlpha = 0.35 + 0.4 * s.d * (0.7 + 0.3 * Math.sin(V.time + s.t)); g.fillStyle = '#cfe0ff'; g.fillRect(px, py, s.s, s.s);
-    }
-    g.globalAlpha = 1;
+    backdrop();
     const galA = 1 - smooth(V.zGal * 1.6, V.zOrb * 0.7, z);
     S.view = V.layer() === 'gal' ? -1 : V.focus;
     V.tags.length = 0;
@@ -174,6 +176,20 @@
 
   function drawLanes(galA) {
     const G = S.G, a = 0.25 + 0.75 * galA;
+    if (galA > 0.02) {
+      // territory glow and the war front
+      const mids = [];
+      G.planets.forEach((pl, i) => { if (pl.own < 0) return; const [x, y] = V.toS(OC.pos[i].x, OC.pos[i].y); blit(COL[pl.own], x, y, 5200 * V.cam.z, 0.22 * galA); });
+      const side = i => { const pl = G.planets[i]; if (pl.own >= 0) return pl.own; const c = pl.spots.reduce((s, q) => s + q.c, 0); return c > 0.5 ? 0 : c < -0.5 ? 1 : -1; };
+      for (const [i, j] of OC.LANES) { const A = side(i), Bs = side(j); if (A >= 0 && Bs >= 0 && A !== Bs) mids.push(V.toS((OC.pos[i].x + OC.pos[j].x) / 2, (OC.pos[i].y + OC.pos[j].y) / 2)); }
+      G.planets.forEach((pl, i) => { if (side(i) < 0) mids.push(V.toS(OC.pos[i].x, OC.pos[i].y)); });
+      if (mids.length > 1) {
+        mids.sort((p, q) => V.portrait ? p[0] - q[0] : p[1] - q[1]);
+        g.beginPath(); mids.forEach((m, i) => i ? g.lineTo(m[0], m[1]) : g.moveTo(m[0], m[1]));
+        g.lineJoin = 'round'; g.strokeStyle = '#ffb347'; g.globalAlpha = 0.12 * galA; g.lineWidth = 14; g.stroke();
+        g.globalAlpha = 0.45 * galA; g.lineWidth = 2; g.setLineDash([10, 8]); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+      }
+    }
     for (const [i, j] of OC.LANES) {
       const [x0, y0] = V.toS(OC.pos[i].x, OC.pos[i].y), [x1, y1] = V.toS(OC.pos[j].x, OC.pos[j].y);
       const o0 = G.planets[i].own, o1 = G.planets[j].own;
@@ -208,7 +224,7 @@
     const X = x => sx + x * z, Y = y => sy + y * z;
 
     // atmosphere
-    g.globalCompositeOperation = 'lighter'; blit(bio.atm, sx, sy, rp * 1.55, 0.55); g.globalCompositeOperation = 'source-over';
+    if (gnd < 0.99) { g.globalCompositeOperation = 'lighter'; blit(bio.atm, sx, sy, rp * 1.55, 0.55 * (1 - gnd)); g.globalCompositeOperation = 'source-over'; }
 
     if (det > 0.01) {
       g.globalAlpha = det * (V.ghost && B[V.ghost.t].dom === 's' ? 0.5 : 0.13); g.strokeStyle = '#9fc4ff'; g.lineWidth = 1; g.setLineDash([4, 8]);
@@ -222,7 +238,7 @@
 
     // planet body
     if (rp > 3) {
-      g.drawImage(terrain(p), sx - rp, sy - rp, rp * 2, rp * 2);
+      g.drawImage(terrFor(p, rp), sx - rp, sy - rp, rp * 2, rp * 2);
       if (gnd > 0.01) { g.globalAlpha = gnd; drawGround(p, X, Y, z, gnd); g.globalAlpha = 1; }
       const sh = 1 - gnd;
       if (sh > 0.01) {
@@ -241,7 +257,7 @@
       g.globalAlpha = det;
       for (const b of C.b[p]) if (B[b.t].dom === 's') drawStation(b, X(b.x), Y(b.y), z);
       drawOrders(p, 's', X, Y, z);
-      for (const u of C.s[p]) drawShip(u, X(u.x), Y(u.y), z);
+      for (const u of C.s[p]) drawShip(u, X(ix(u)), Y(iy(u)), z);
       drawFx(p, 's', X, Y, z);
       drawCaps(p, 's', X, Y, z);
       g.globalAlpha = 1;
@@ -325,16 +341,35 @@
       if (Math.abs(q.c) > 0.02) { g.strokeStyle = COL[q.c > 0 ? 0 : 1]; g.lineWidth = 4; g.beginPath(); g.arc(x, y, r, -1.5708, -1.5708 + 6.283 * Math.abs(q.c)); g.stroke(); }
       emoji('🚩', x, y, clamp(40 * z, 12, 22));
     }
+    drawFront(p, X, Y, z);
     for (const b of C.b[p]) if (B[b.t].dom === 'g' && b.t !== 'road') drawBld(b, X(b.x), Y(b.y), z, A);
     g.globalAlpha = A;
     drawOrders(p, 'g', X, Y, z);
     const indiv = smooth(V.zGnd * 0.75, V.zGnd * 1.25, z);
-    for (const u of C.g[p]) drawUnit(u, X(u.x), Y(u.y), z, indiv);
+    for (const u of C.g[p]) drawUnit(u, X(ix(u)), Y(iy(u)), z, indiv);
     for (const b of C.b[p]) if (b.t === 'shield' && b.pr >= 1) { const r = B.shield.dome * z; g.fillStyle = COL[b.s] + '18'; circ(X(b.x), Y(b.y), r); g.fill(); g.strokeStyle = LT[b.s] + '88'; g.lineWidth = 1.5; g.stroke(); }
     drawFx(p, 'g', X, Y, z);
     drawCaps(p, 'g', X, Y, z);
   }
 
+  const fronts = {};
+  function drawFront(p, X, Y, z) {
+    const L = S.cache().g[p], A = L.filter(u => !u.s), Bs = L.filter(u => u.s);
+    if (A.length < 2 || Bs.length < 2) { delete fronts[p]; return; }
+    const ca = S.center(A), cb = S.center(Bs); if (Math.hypot(ca.x - cb.x, ca.y - cb.y) > 700) return;
+    // front line: midpoint between the closest opposing units in each band
+    const pts = [];
+    for (let y = -500; y <= 500; y += 125) {
+      let wa = 0, xa = 0, wb = 0, xb = 0;
+      for (const u of A) { const w = Math.exp(-((u.y - y) ** 2) / 40000); wa += w; xa += w * u.x; }
+      for (const u of Bs) { const w = Math.exp(-((u.y - y) ** 2) / 40000); wb += w; xb += w * u.x; }
+      pts.push(((wa > 0.01 ? xa / wa : ca.x) + (wb > 0.01 ? xb / wb : cb.x)) / 2);
+    }
+    const f = fronts[p] = fronts[p] ? fronts[p].map((v, i) => lerp(v, pts[i], 0.05)) : pts;
+    g.beginPath(); f.forEach((x, i) => i ? g.lineTo(X(x), Y(-500 + i * 125)) : g.moveTo(X(x), Y(-500)));
+    g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,190,80,0.18)'; g.lineWidth = 30 * z + 4; g.stroke();
+    g.strokeStyle = 'rgba(255,200,90,0.55)'; g.lineWidth = 2; g.setLineDash([8, 8]); g.stroke(); g.setLineDash([]);
+  }
   function drawBld(b, x, y, z, A) {
     const D = B[b.t], s = D.size * OC.CELL * z, h = s / 2 - Math.max(0.5, 4 * z);
     if (x < -s || y < -s || x > V.W + s || y > V.H + s) return;
@@ -360,6 +395,8 @@
     if (b.q.length && b.s === 0) { g.fillStyle = '#000a'; g.fillRect(x - w / 2, y + 4, w, 3); g.fillStyle = '#ffd166'; g.fillRect(x - w / 2, y + 4, w * b.qt / U[b.q[0]].time, 3); }
   }
 
+  const ix = u => u.px == null || Math.abs(u.px - u.x) > 100 ? u.x : lerp(u.px, u.x, V.alpha == null ? 1 : V.alpha);
+  const iy = u => u.py == null || Math.abs(u.py - u.y) > 100 ? u.y : lerp(u.py, u.y, V.alpha == null ? 1 : V.alpha);
   function drawUnit(u, x, y, z, indiv) {
     if (x < -40 || y < -40 || x > V.W + 40 || y > V.H + 40) return;
     const D = U[u.t], f = clamp(u.hp / D.hp, 0, 1), c = COL[u.s];

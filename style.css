@@ -84,3 +84,8 @@ h1{margin:8px 0 14px;font-size:28px;letter-spacing:.04em}
 }.ci.ar{border-radius:2px;transform:rotate(45deg) scale(.8)}
 .tr.fr{border-left-width:10px;border-right-width:10px;border-bottom-width:20px;margin:0}
 .trait{font-size:12px;color:#c8d4ee;margin-bottom:4px}
+.tb{margin-left:10px;padding-left:10px;border-left:2px solid #3fa9ff55}
+.tn{padding:6px 8px;margin:3px 0;background:#ffffff0c;border-radius:8px;cursor:pointer;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tn small{color:#aab8d4}
+#hint{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#3a2f10ee;border:1px solid #ffd166;color:#ffe9a8;border-radius:20px;padding:7px 14px;white-space:nowrap;cursor:pointer;font-size:13px;z-index:3}
+@media (max-width:700px){#hint{top:auto;bottom:104px}}
