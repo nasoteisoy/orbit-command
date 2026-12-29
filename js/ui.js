@@ -4,7 +4,7 @@
   const KEY = 'orbit-command-save-v3';
   const audio = OC.createSpaceAudio();
   const UI = OC.UI = { run: false, paused: false, diff: 1, tool: null, panel: null };
-  const ST = { idle: ['💤', 'Idle'], empty: ['▫️', 'No troops'], hold: ['🛡️', 'Holding'], scout: ['👁️', 'Scouting'], moving: ['🚀', 'Moving'], advance: ['⏩', 'Advancing'], blocked: ['⛔', 'Blocked'], fight: ['⚔️', 'Fighting'], pinned: ['📌', 'Pinned'], retreat: ['↩️', 'Falling back'] };
+  const ST = { idle: ['💤', 'Idle'], empty: ['▫️', 'No troops'], hold: ['🛡️', 'Holding'], scout: ['👁️', 'Scouting'], moving: ['🚀', 'Moving'], advance: ['⏩', 'Advancing'], blocked: ['⛔', 'Blocked'], fight: ['⚔️', 'Fighting'], pinned: ['📌', 'Pinned'], retreat: ['🔙', 'Falling back'] };
   const PN = p => p >= 0 ? OC.PLANETS[p].name : '—';
   const domI = d => d === 'g' ? '🪖' : '🚀';
   let lastSfx = 0;
@@ -64,8 +64,8 @@
 
   // ---------- build bar ----------
   let barKey = '';
-  const TOOLS = { g: ['barracks', 'factory', 'mine', 'turret', 'shield', 'wall', 'road', 'inf', 'veh'], s: ['station', 'platform', 'shipyard', 'harvester', 'corv', 'cruiser'] };
-  const uIcon = t => ({ inf: '<i class="sq"></i>', veh: '<i class="ci"></i>', corv: '<i class="tr"></i>', cruiser: '<i class="tr big"></i>' })[t];
+  const TOOLS = { g: ['barracks', 'factory', 'mine', 'turret', 'shield', 'wall', 'road', 'inf', 'veh', 'arty'], s: ['station', 'platform', 'shipyard', 'harvester', 'corv', 'frig', 'cruiser'] };
+  const uIcon = t => ({ arty: '<i class="ci ar"></i>', frig: '<i class="tr fr"></i>', inf: '<i class="sq"></i>', veh: '<i class="ci"></i>', corv: '<i class="tr"></i>', cruiser: '<i class="tr big"></i>' })[t];
   function drawBar() {
     const L = V.layer(V.tg.z), p = V.focus, G = S.G;
     let key = L + p, h = '';
@@ -100,7 +100,7 @@
     else if (b.dataset.a === 'bomb') { const pl = G.planets[p]; pl.bombOn = pl.bombOn === 0 ? -1 : 0; pl.bomb[0] = 0; toast(pl.bombOn === 0 ? '☄️ Bombarding ' + PN(p) : '☄️ Bombardment off'); }
     else {
       const t = b.dataset.b;
-      if (U[t]) { if (!S.producer(t, 0, p)) toast('Needs ' + B[U[t].from].icon + ' ' + B[U[t].from].name + ' here'); else if (S.train(t, 0, p)) { toast('⏳ ' + U[t].name + ' queued'); audio.pew(); } else toast('💰 Not enough credits'); }
+      if (U[t]) { if (!S.producer(t, 0, p)) toast('Needs ' + B[U[t].from].icon + ' ' + B[U[t].from].name + ' here'); else if (S.train(t, 0, p)) { toast('⏳ ' + U[t].name + ' queued'); audio.pew(); } else toast(S.used(0) + U[t].str > S.cap(0) ? '📦 Supply full. Take more planets' : '💰 Not enough credits'); }
       else if (!S.canBuildOn(0, p, B[t].dom)) toast(B[t].dom === 'g' ? '🚩 Take ground here first' : '🚀 Win this orbit first');
       else setTool(UI.tool === t ? null : t);
     }
@@ -209,11 +209,13 @@
     el.style.left = OC.clamp(sx + 16 + w > V.W ? sx - w - 16 : sx + 16, 8, V.W - w - 8) + 'px';
     el.style.top = OC.clamp(sy - hh / 2, 60, Math.max(60, V.H - hh - 84)) + 'px';
   }
+  const TRAIT = { cap: 'Capital: tough defenders', ore: 'Rich ore: extra 💰', rec: 'Recruits: faster troops', fort: 'Fortress: hard to take', dock: 'Docks: faster ships' };
   function orderPop(o, sx, sy) {
     o.prio = o.prio || 1; o.who = o.who || 0; o.sx = sx; o.sy = sy; V.sel = o; UI.ord = o;
     const gens = S.kids(S.master(0, o.d)).filter(k => S.strength(k) > 0);
-    const title = o.gal ? '🪐 ' + PN(o.p) : o.d === 'g' ? '📍 ' + S.spotName(o.p, o.x, o.y) : '🛰️ ' + PN(o.p) + ' orbit';
+    const P = OC.PLANETS[o.p]; const title = o.gal ? '🪐 ' + PN(o.p) : o.d === 'g' ? '📍 ' + S.spotName(o.p, o.x, o.y) : '🛰️ ' + PN(o.p) + ' orbit';
     let h = '<h3>' + title + '<i class="sp"></i><button class="x" data-k="x">✕</button></h3>';
+    if (o.gal) h += '<div class="trait">' + P.ti + ' ' + TRAIT[P.tr] + (P.tr === 'cap' && o.p === 8 && !S.exposed(8) ? ' · 🔒 needs ' + (S.G.t > 1500 ? 5 : 6) + ' worlds' : '') + (S.G.planets[o.p].own === 0 && !S.supplied(0, o.p) ? ' · ⚠️ cut off' : '') + '</div>';
     if (o.gal) h += '<div class="row chips"><button data-d="g" class="' + (o.d === 'g' ? 'on' : '') + '" style="flex:1">🪖 Army</button><button data-d="s" class="' + (o.d === 's' ? 'on' : '') + '" style="flex:1">🚀 Fleet</button></div>';
     h += '<div class="row ord"><button data-k="attack">⚔️<span>Attack</span></button><button data-k="defend">🛡️<span>Hold</span></button><button data-k="scout">👁️<span>Scout</span></button><button data-k="prio" class="' + (o.prio > 1 ? 'on' : '') + '">⭐<span>First</span></button></div>';
     h += '<div class="row chips"><button data-w="0" class="' + (!o.who ? 'on' : '') + '">🧠 Auto</button>' + gens.map(k => '<button data-w="' + k.id + '" class="' + (o.who === k.id ? 'on' : '') + '">' + k.n + ' <small style="opacity:.6">' + PN(S.where(k)).slice(0, 3) + '</small></button>').join('') + '</div>';
@@ -243,7 +245,7 @@
     if (prods.length && b.pr >= 1) h += '<div class="row ord">' + prods.map(t => '<button data-u="' + t + '">' + uIcon(t) + '<span>' + U[t].name + ' 💰' + U[t].cost + '</span></button>').join('') + '</div>' + (b.q.length ? '<div>⏳ ' + b.q.length + ' queued</div>' : '');
     if (b.t !== 'hq') h += '<div class="row"><button data-k="sell">♻️ Sell +' + D.cost / 2 + '</button></div>';
     showPop(h, sx, sy);
-    $('pop').onclick = e => { const q = e.target.closest('button'); if (!q) return; if (q.dataset.u) { if (!S.train(q.dataset.u, 0, b.p, b)) toast('💰 Can\'t queue that'); return bldPop(b, sx, sy); } if (q.dataset.k === 'sell') S.sell(b); closePop(); };
+    $('pop').onclick = e => { const q = e.target.closest('button'); if (!q) return; if (q.dataset.u) { if (!S.train(q.dataset.u, 0, b.p, b)) toast(S.used(0) + U[q.dataset.u].str > S.cap(0) ? '📦 Supply full' : '💰 Can\'t queue that'); return bldPop(b, sx, sy); } if (q.dataset.k === 'sell') S.sell(b); closePop(); };
   }
 
   // ---------- officer panel ----------
@@ -272,13 +274,13 @@
   function drawPanel() {
     const pn = UI.panel; if (!pn || hold) return; let h = '';
     const X = '<i class="sp"></i><button class="x" data-a="x">✕</button>';
-    if (pn.menu) h = '<h3>☰ Menu' + X + '</h3><div class="row"><button data-a="mute">' + (audio.muted ? '🔇 Sound off' : '🔊 Sound on') + '</button></div><div class="row"><button data-a="qm">🤖 Auto-buy: ' + (S.G.qm ? 'ON' : 'OFF') + '</button><button data-a="auto">🧠 Initiative: ' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div><div class="row"><button data-a="quit">💾 Save & quit</button></div><ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold all 3 posts to take a planet</li><li><span>🚀</span>Clear the orbit before landing</li></ul>';
+    if (pn.menu) h = '<h3>☰ Menu' + X + '</h3><div class="row"><button data-a="mute">' + (audio.muted ? '🔇 Sound off' : '🔊 Sound on') + '</button></div><div class="row"><button data-a="qm">🤖 Auto-buy: ' + (S.G.qm ? 'ON' : 'OFF') + '</button><button data-a="auto">🧠 Initiative: ' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div><div class="row"><button data-a="quit">💾 Save & quit</button></div><ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold all 3 posts to take a planet</li><li><span>🚀</span>Clear the orbit before landing</li><li><span>🎖️</span>⭐ First sends two officers</li><li><span>🏅</span>Officers earn ★ from victories</li><li><span>💥</span>Tanks beat squads, artillery breaks bases</li><li><span>🚀</span>Frigate › Corvette › Cruiser › Frigate</li><li><span>🔒</span>Hold 6 worlds to storm the capital</li></ul>';
     else if (pn.log) h = '<h3>📜 Command log' + X + '</h3>' + (S.G.feed.slice().reverse().map(e => '<div class="it" data-j="' + e.p + ',' + e.d + '"><span>' + e.icon + '</span><div class="g">' + e.text + '<small>' + e.who + ' · ' + clock(e.t) + '</small></div></div>').join('') || '<p>Nothing yet.</p>');
     else {
       const o = S.off(pn.o), r = o.rep; if (!r) return;
       const chain = []; for (let q = S.off(o.up); q; q = S.off(q.up)) chain.unshift(q);
       h += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:6px">' + chain.map(q => '<span class="crumb" data-o="' + q.id + '">' + q.n + ' ›</span>').join(' ') + X + '</div>';
-      h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', 'Field command'][o.l] + '</div></div></div>';
+      h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + (S.rank(o) ? ' <span style="color:#ffd166">' + '★'.repeat(S.rank(o)) + '</span>' : '') + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', 'Field command'][o.l] + '</div></div></div>';
       h += '<div class="say">“' + summary(o) + '”</div>';
       h += '<div class="stats"><div>' + r.n + '<small>' + (o.d === 'g' ? 'Units' : 'Ships') + '</small></div><div>' + Math.round(r.pct * 100) + '%<small>Health</small></div><div class="r">' + Math.round(r.threat) + '<small>Threat</small></div><div>' + r.lost + '<small>Lost</small></div></div>';
       if (r.req.length) h += '<div class="sec">Requests</div>' + r.req.slice(0, 4).map((q, i) => '<div class="it"><span>' + q.i + '</span><div class="g" data-j="' + q.p + ',' + q.d + '">' + q.text + '</div><button class="go" data-r="' + i + '">👍 Send</button></div>').join('');
@@ -286,7 +288,7 @@
         const F = Object.values(r.fronts).sort((a, b) => b.threat - a.threat);
         h += '<div class="sec">Fronts</div>' + F.map(f => '<div class="it" data-j="' + f.p + ',' + o.d + '"><span>' + ST[f.st][0] + '</span><div class="g">' + PN(f.p) + ' <small style="display:inline"><b class="b">' + Math.round(f.str) + '</b>' + (f.threat > 0.3 ? ' vs <b class="r">' + Math.round(f.threat) + '</b>' : '') + '</small>' + (f.threat > 0.3 ? '<div class="vs"><i style="width:' + Math.round(100 * f.str / (f.str + f.threat)) + '%"></i></div>' : '') + '</div>🔍</div>').join('');
       }
-      if (o.l < 2) h += '<div class="sec">Under command</div>' + S.kids(o).filter(k => k.rep).map(k => { const t = k.tasks[0]; return '<div class="it" data-o="' + k.id + '">' + face(k, 34) + '<div class="g">' + S.title(k) + ' · ' + k.rep.n + '<small>' + (t && k.rep.n ? OC.TASK_I[t.k] + ' ' + (o.l === 0 ? PN(t.p) + ' — ' + t.why : t.label) : 'Rebuilding') + '</small>' + hpBar(k.rep.pct) + '</div><span>' + ST[k.rep.st][0] + '</span>›</div>'; }).join('');
+      if (o.l < 2) h += '<div class="sec">Under command</div>' + S.kids(o).filter(k => k.rep).map(k => { const t = k.tasks[0]; return '<div class="it" data-o="' + k.id + '">' + face(k, 34) + '<div class="g">' + S.title(k) + (S.rank(k) ? ' ★' + S.rank(k) : '') + ' · ' + k.rep.n + '<small>' + (t && k.rep.n ? OC.TASK_I[t.k] + ' ' + (o.l === 0 ? PN(t.p) + ' — ' + t.why : t.label) : 'Rebuilding') + '</small>' + hpBar(k.rep.pct) + '</div><span>' + ST[k.rep.st][0] + '</span>›</div>'; }).join('');
       if (o.l > 0 && r.n) h += '<div class="row"><button data-j="' + S.where(o) + ',' + o.d + ',' + o.id + '">🔍 Go to ' + o.n + '</button></div>';
       if (o.plan && o.plan.alts.length && r.n) h += '<div class="sec">⚖️ Plan chosen</div>' + o.plan.alts.map((a, i) => '<div class="alt ' + (i ? '' : 'w') + '"><span>' + (i ? '' : '✓ ') + a.split.filter(q => q.n).map(q => q.n + '× ' + OC.TASK_I[q.k] + ' ' + q.label).join(' · ') + '</span><b>' + Math.round(a.score * 100) + '</b></div>').join('');
       if (o.log && o.log.length) h += '<div class="sec">Recent</div>' + o.log.slice().reverse().slice(0, 4).map(e => '<div class="alt"><span>' + e.icon + ' ' + e.text + '</span><span>' + clock(e.t) + '</span></div>').join('');
@@ -318,14 +320,14 @@
     const G = S.G; if (!UI.run) return;
     $('cred').innerHTML = '💰 ' + Math.floor(G.cr[0]) + '<small>+' + Math.round(G.inc[0]) + '</small>';
     const n = s => G.planets.filter(p => p.own === s).length;
-    $('own').innerHTML = '🪐 <span class="b">' + n(0) + '</span> · <span class="r">' + n(1) + '</span>';
+    $('own').innerHTML = '🪐 <span class="b">' + n(0) + '</span>·<span class="r">' + n(1) + '</span> <small style="color:#c8d4ee">📦' + Math.round(S.used(0)) + '/' + S.cap(0) + '</small>';
     $('bPause').textContent = UI.paused ? '▶' : '⏸'; $('bPause').classList.toggle('on', UI.paused);
     $('bSpeed').textContent = G.speed + '×';
     const L = V.layer(V.tg.z);
     $('bGal').classList.toggle('on', L === 'gal'); $('bOrb').classList.toggle('on', L === 's'); $('bGnd').classList.toggle('on', L === 'g');
     if (UI.tool && (L !== B[UI.tool].dom) && !V.fly) setTool(null);
     const oc = S.orbitCtl(V.focus);
-    $('where').textContent = L === 'gal' ? '' : PN(V.focus) + ' · ' + (L === 'g' ? 'Ground' : 'Orbit') + (oc === 0 ? ' · 🔵 orbit' : oc === 1 ? ' · 🔴 orbit' : '');
+    $('where').textContent = L === 'gal' ? '' : G.planets.length && OC.PLANETS[V.focus].ti + ' ' + PN(V.focus) + ' · ' + (L === 'g' ? 'Ground' : 'Orbit') + (oc === 0 ? ' · 🔵 orbit' : oc === 1 ? ' · 🔴 orbit' : '');
     let h = '';
     for (const d of ['g', 's']) {
       const o = S.master(0, d), r = o.rep; if (!r) continue;

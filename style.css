@@ -81,4 +81,6 @@ h1{margin:8px 0 14px;font-size:28px;letter-spacing:.04em}
  #nav{top:auto;bottom:150px;transform:none;gap:4px}#nav button{width:40px;height:40px}
  #place{bottom:104px}
  #top .pill{padding:8px 7px;font-size:13px}
-}
+}.ci.ar{border-radius:2px;transform:rotate(45deg) scale(.8)}
+.tr.fr{border-left-width:10px;border-right-width:10px;border-bottom-width:20px;margin:0}
+.trait{font-size:12px;color:#c8d4ee;margin-bottom:4px}

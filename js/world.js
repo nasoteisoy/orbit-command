@@ -36,6 +36,11 @@ window.OC = window.OC || {};
     { name: 'Ostra',   biome: 'jungle', u: 0.55, v: 0.85, seed: 97 },
     { name: 'Pyra',    biome: 'ember',  u: 1.0, v: 0.0,  seed: 67 },
   ];
+  // planet traits
+  const TR = [['👑', 'Capital', 'cap'], ['💰', 'Rich ore', 'ore'], ['🌿', 'Recruits', 'rec'], ['🛡️', 'Fortress', 'fort'], ['⚓', 'Docks', 'dock'], ['💰', 'Rich ore', 'ore'], ['💰', 'Rich ore', 'ore'], ['🌿', 'Recruits', 'rec'], ['👑', 'Capital', 'cap']];
+  OC.PLANETS.forEach((p, i) => { [p.ti, p.tn, p.tr] = TR[i]; });
+  // damage multipliers attacker>target
+  OC.VS = { inf: { veh: 0.7 }, veh: { inf: 1.4, arty: 1.3 }, arty: { veh: 1.3 }, corv: { cruiser: 1.4, frig: 0.8 }, frig: { corv: 1.5, cruiser: 0.8 }, cruiser: { corv: 0.8, frig: 1.4 } };
   OC.LANES = [[0, 1], [0, 2], [1, 4], [1, 3], [2, 5], [2, 3], [3, 4], [3, 5], [4, 6], [3, 6], [5, 7], [3, 7], [6, 8], [7, 8]];
   OC.ADJ = OC.PLANETS.map(() => []);
   for (const [a, b] of OC.LANES) { OC.ADJ[a].push(b); OC.ADJ[b].push(a); }
@@ -63,7 +68,7 @@ window.OC = window.OC || {};
     const r = OC.rng(p.seed);
     const rot = (r() - 0.5) * 0.5;
     // three key spots: west, middle, east
-    const sy = Math.round((r() - 0.5) * 200); const spots = [[-400, sy], [0, (r() < 0.5 ? -1 : 1) * (120 + r() * 100)], [400, sy]].map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) }));
+    const sy = Math.round((r() - 0.5) * 200); const spots = [[-210, sy], [0, (r() < 0.5 ? -1 : 1) * (260 + r() * 80)], [210, sy]].map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) }));
     const rocks = [], groves = [], hills = [];
     const clear = (x, y, d) => spots.every(s => OC.dist(x, y, s.x, s.y) > d) && Math.abs(y) > 0;
     for (let i = 0, n = 0; i < 200 && n < 3; i++) {
@@ -94,7 +99,9 @@ window.OC = window.OC || {};
   OC.U = {
     inf:     { dom: 'g', cost: 50,  hp: 160, time: 8,  speed: 26, range: 190, dps: 3.2, str: 1,   r: 26, from: 'barracks', name: 'Squad' },
     veh:     { dom: 'g', cost: 100, hp: 320, time: 12, speed: 38, range: 230, dps: 5.5, str: 2,   r: 20, from: 'factory', name: 'Tank' },
+    arty:    { dom: 'g', cost: 120, hp: 140, time: 13, speed: 20, range: 380, dps: 6, str: 2, r: 18, from: 'factory', name: 'Artillery', vsB: 2 },
     corv:    { dom: 's', cost: 80,  hp: 240, time: 10, speed: 110, range: 520, dps: 5,  str: 1,   r: 34, from: 'shipyard', name: 'Corvette' },
     cruiser: { dom: 's', cost: 180, hp: 600, time: 16, speed: 70,  range: 620, dps: 10, str: 2.5, r: 58, from: 'shipyard', name: 'Cruiser' },
+    frig:    { dom: 's', cost: 120, hp: 360, time: 12, speed: 90, range: 560, dps: 7, str: 1.6, r: 44, from: 'shipyard', name: 'Frigate' },
   };
 })(window.OC);

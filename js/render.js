@@ -79,12 +79,12 @@
     const b = OC.bounds, pad = 2600;
     V.zGal = Math.min(V.W / (b.x1 - b.x0 + pad * 2), (V.H - (portrait ? 330 : 220)) / (b.y1 - b.y0 + pad * 2));
     V.gy = b.cy - (portrait ? 50 : 10) / V.zGal;
-    V.zOrb = V.m / 4700; V.zGnd = Math.max(V.m / 1650, V.zOrb * 2.5); V.zMax = V.m / 380;
+    V.zOrb = V.m / 4700; V.zGnd = V.m / (V.m > 700 ? 1900 : 1600); V.zMax = V.m / 380;
   };
   V.toS = (x, y) => [(x - V.cam.x) * V.cam.z + V.W / 2, (y - V.cam.y) * V.cam.z + V.H / 2];
   V.toW = (sx, sy) => [(sx - V.W / 2) / V.cam.z + V.cam.x, (sy - V.H / 2) / V.cam.z + V.cam.y];
   V.nearest = function (x, y) { let bi = 0, bd = 1e9; OC.pos.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; bi = i; } }); return bi; };
-  V.layer = function (z) { z = z || V.cam.z; return z < V.zOrb * 0.55 ? 'gal' : z < V.zOrb * 1.9 ? 's' : 'g'; };
+  V.layer = function (z) { z = z || V.cam.z; return z < V.zOrb * 0.55 ? 'gal' : z < V.zOrb * 1.7 ? 's' : 'g'; };
   V.home = function (now) { V.fly = null; Object.assign(V.tg, { x: OC.bounds.cx, y: V.gy, z: V.zGal }); if (now) Object.assign(V.cam, V.tg); else startFly(); };
   function startFly() { V.fly = { x: V.cam.x, y: V.cam.y, z: V.cam.z, t: 0 }; const d = Math.hypot(V.tg.x - V.cam.x, V.tg.y - V.cam.y); V.fly.T = clamp(0.7 + Math.abs(Math.log(V.tg.z / V.cam.z)) * 0.25 + d / 30000, 0.7, 1.8); V.fly.dip = d > 4000 ? Math.max(0, Math.log(Math.min(V.cam.z, V.tg.z) / (V.m / d))) : 0; }
   V.go = function (p, layer, lx, ly) { const P = OC.pos[p]; V.focus = p; V.tg.x = P.x + (lx || 0); V.tg.y = P.y + (ly || 0); V.tg.z = layer === 'g' ? V.zGnd : layer === 'c' ? V.zGnd * 1.8 : V.zOrb; startFly(); };
@@ -204,7 +204,7 @@
     const G = S.G, C = S.cache(), pl = G.planets[p], P = OC.PLANETS[p], bio = OC.BIOMES[P.biome];
     const rp = R * z, rel = rp / V.m;
     const det = smooth(V.zOrb * 0.35, V.zOrb * 0.75, z);      // orbit detail
-    const gnd = smooth(V.zOrb * 1.15, V.zOrb * 2.1, z);       // surface reveal
+    const gnd = smooth(V.zOrb * 1.15, V.zGnd * 0.9, z);       // surface reveal
     const X = x => sx + x * z, Y = y => sy + y * z;
 
     // atmosphere
@@ -274,7 +274,7 @@
     // ownership ring in thirds = key spots
     pl.spots.forEach((q, i) => { g.strokeStyle = col(q.own); g.lineWidth = 3.5; g.beginPath(); const st = [2.2, 4.3, 0.1][i] - 0.0; const s0 = [Math.PI * 0.72, -Math.PI * 0.5 - 0.95, -0.85][i]; g.arc(sx, sy, ring, s0, s0 + 1.85); g.stroke(); });
     if (V.sel && V.sel.p === p) { g.strokeStyle = '#ffd166'; g.lineWidth = 2; circ(sx, sy, ring + 6); g.stroke(); }
-    text(OC.PLANETS[p].name, sx, sy - ring - 11, 12, pl.own < 0 ? '#d5dbe6' : LT[pl.own]);
+    text((OC.PLANETS[p].tr === 'cap' ? '👑 ' : '') + OC.PLANETS[p].name, sx, sy - ring - 11, 12, pl.own < 0 ? '#d5dbe6' : LT[pl.own]);
     const n = { g: [0, 0], s: [0, 0] }; for (const d of ['g', 's']) for (const u of C[d][p]) n[d][u.s]++;
     let y = sy + ring + 12;
     for (const d of ['g', 's']) { if (!n[d][0] && !n[d][1]) continue; const both = n[d][0] && n[d][1]; if (n[d][0]) badge(sx - (both ? 18 : 0), y, 0, d, n[d][0], a); if (n[d][1]) badge(sx + (both ? 18 : 0), y, 1, d, n[d][1], a); y += 20; }
@@ -349,7 +349,7 @@
     g.lineWidth = Math.max(1.2, 6 * z); g.strokeStyle = COL[b.s]; g.stroke();
     if (b.pr < 1) { g.fillStyle = COL[b.s] + '66'; g.fillRect(x - h, y + h - h * 2 * b.pr, h * 2, h * 2 * b.pr); g.strokeStyle = '#ffd166'; g.setLineDash([4, 4]); g.strokeRect(x - h - 2, y - h - 2, h * 2 + 4, h * 2 + 4); g.setLineDash([]); g.globalAlpha = A * 0.5; }
     if (b.t === 'turret') { g.fillStyle = COL[b.s]; circ(x, y, h * 0.6); g.fill(); g.strokeStyle = '#eee'; g.lineWidth = Math.max(1.5, 9 * z); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(b.a) * h * 1.2, y + Math.sin(b.a) * h * 1.2); g.stroke(); }
-    else { g.fillStyle = DK[b.s]; rr(x - h * 0.7, y - h * 0.7, h * 1.4, h * 1.4, 6 * z); g.fill(); if (s > 14) emoji(D.icon, x, y, s * 0.45); }
+    else { g.fillStyle = DK[b.s]; rr(x - h * 0.7, y - h * 0.7, h * 1.4, h * 1.4, 6 * z); g.fill(); if (s > 14) emoji(D.icon, x, y, Math.min(s * 0.42, 40)); }
     g.globalAlpha = A;
     if (V.selB === b.id) { g.strokeStyle = '#ffd166'; g.lineWidth = 2.5; g.strokeRect(x - h - 4, y - h - 4, h * 2 + 8, h * 2 + 8); }
     bars(b, x, y + h + 5, s * 0.8);
@@ -374,6 +374,11 @@
         g.fillStyle = hit ? '#fff' : c; g.fillRect(px - sz / 2, py - sz / 2, sz, sz);
         if (sz > 5) { g.strokeStyle = DK[u.s]; g.lineWidth = 1; g.strokeRect(px - sz / 2, py - sz / 2, sz, sz); }
       }
+    } else if (u.t === 'arty') {
+      const r = Math.max(4.5, 17 * z);
+      g.save(); g.translate(x, y); g.rotate(u.a); g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.moveTo(0, -r); g.lineTo(r, 0); g.lineTo(0, r); g.lineTo(-r, 0); g.closePath();
+      g.fillStyle = hit ? '#fff' : c; g.globalAlpha *= 0.5 + 0.5 * f; g.fill(); g.strokeStyle = LT[u.s]; g.lineWidth = 1.2; g.stroke();
+      g.strokeStyle = '#111'; g.lineWidth = Math.max(1.5, r * 0.28); g.beginPath(); g.moveTo(0, 0); g.lineTo(r * 2, 0); g.stroke(); g.restore();
     } else {
       const r = Math.max(4, 17 * z);
       g.fillStyle = 'rgba(0,0,0,0.35)'; circ(x + r * 0.25, y + r * 0.3, r); g.fill();
@@ -387,12 +392,13 @@
 
   function drawShip(u, x, y, z) {
     if (x < -60 || y < -60 || x > V.W + 60 || y > V.H + 60) return;
-    const D = U[u.t], f = clamp(u.hp / D.hp, 0, 1), r = Math.max(u.t === 'cruiser' ? 7 : 4.5, D.r * z), c = COL[u.s];
+    const D = U[u.t], f = clamp(u.hp / D.hp, 0, 1), r = Math.max(u.t === 'cruiser' ? 8 : u.t === 'frig' ? 6.5 : 5, D.r * z), c = COL[u.s];
     const ca = Math.cos(u.a), sa = Math.sin(u.a);
     g.globalCompositeOperation = 'lighter'; blit(c, x - ca * r, y - sa * r, r * 1.3, 0.6); g.globalCompositeOperation = 'source-over';
     g.save(); g.translate(x, y); g.rotate(u.a);
     g.beginPath();
     if (u.t === 'cruiser') { g.moveTo(r * 1.5, 0); g.lineTo(r * 0.3, -r * 0.8); g.lineTo(-r, -r * 0.7); g.lineTo(-r * 0.7, 0); g.lineTo(-r, r * 0.7); g.lineTo(r * 0.3, r * 0.8); }
+    else if (u.t === 'frig') { g.moveTo(r * 1.4, 0); g.lineTo(0, -r * 0.75); g.lineTo(-r, -r * 0.5); g.lineTo(-r, r * 0.5); g.lineTo(0, r * 0.75); }
     else { g.moveTo(r * 1.4, 0); g.lineTo(-r * 0.8, -r); g.lineTo(-r * 0.4, 0); g.lineTo(-r * 0.8, r); }
     g.closePath(); g.fillStyle = (u.hit && S.G.t - u.hit < 0.1) ? '#fff' : c; g.fill(); g.strokeStyle = LT[u.s]; g.lineWidth = 1; g.stroke();
     g.restore();
