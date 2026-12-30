@@ -418,7 +418,15 @@
       const F = Object.values(r.fronts).filter(f => f.threat > 0.3).length;
       h += '<div class="mcard ' + (r.req.some(q => q.i === '🆘') ? 'alert' : '') + '" data-o="' + o.id + '"><div class="t">' + domI(d) + ' ' + S.title(o) + '</div><div class="s"><span>' + ST[r.st][0] + '</span><span class="b">■' + r.n + '</span><span>🔥' + F + '</span>' + (r.en ? '<span class="r">~' + r.en + '</span>' : '') + (r.req.length ? '<span>❗' + r.req.length + '</span>' : '') + '</div><div class="sr">' + sitrepShort(o) + '</div>' + hpBar(r.pct) + '</div>';
     }
-    if (h !== mHTML) { mHTML = h; $('masters').innerHTML = h; }
+    if (h !== mHTML) {
+      mHTML = h;
+      const box = $('masters'), tmp = document.createElement('div'); tmp.innerHTML = h;
+      const cur = [...box.children], nxt = [...tmp.children];
+      // patch in place so a card is not detached between pointer down and click
+      if (cur.length === nxt.length && cur.every((c, i) => c.dataset.o === nxt[i].dataset.o)) {
+        cur.forEach((c, i) => { if (c.className !== nxt[i].className) c.className = nxt[i].className; if (c.innerHTML !== nxt[i].innerHTML) c.innerHTML = nxt[i].innerHTML; });
+      } else box.innerHTML = h;
+    }
     drawBar(); drawCards(); hints();
   }
   UI.refresh = refresh;

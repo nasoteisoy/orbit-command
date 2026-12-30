@@ -2,7 +2,7 @@
   const { B, U, dist, clamp } = OC;
   const S = OC.Sim = {};
   let G; // state
-  S.TUNE = { cmd: 1.3, idle: 0.97, wb: 0.12, up: 0.05, edge: 0.04, inc: [0.82, 0.92, 1.0], dmg: [0.95, 0.98, 1.01] };
+  S.TUNE = { cmd: 1.3, idle: 0.97, wb: 0.12, up: 0.05, edge: 0.07, inc: [0.82, 0.92, 1.0], dmg: [0.95, 0.98, 1.01] };
   const fx = S.fx = [];
   S.events = [];
   const rnd = Math.random;
@@ -433,7 +433,7 @@
   function initFog() {
     hist = [[], []];
     for (const s of [0, 1]) G.fog[s] = G.planets.map((pl, p) => {
-      const f = { g: { str: 0, n: 0, t: -1, v: 0 }, s: { str: 0, n: 0, t: -1, v: 0 } };
+      const f = { g: { str: 0, n: 0, t: -1, v: 0 }, s: { str: 0, n: 0, t: -1, v: 0 }, own: pl.own, sp: pl.spots.map(q => q.own) };
       // pre-war briefing on the neighbouring enemy worlds
       if (pl.own === other(s) && p !== 0 && p !== 8) for (const d of ['g', 's']) { f[d].str = S.force(p, d, other(s)); f[d].n = C[d][p].length; f[d].t = 0; }
       return f;
@@ -1229,7 +1229,7 @@
       }
     }
     // the side behind digs in (war bonds, home defence); the leader pays upkeep for its conquests
-    const L = lead(0), gap = Math.max(0, Math.abs(L) - 1), late = G.t > 1000 ? 0 : 1;
+    const L = lead(0), gap = Math.max(0, Math.abs(L) - 1), late = G.t > 1700 ? 0 : 1;
     const wb = S.TUNE.wb * late;
     if (gap) { const lo = L > 0 ? 1 : 0; inc[lo] *= 1 + wb * gap; inc[1 - lo] *= Math.max(0.7, 1 - S.TUNE.up * late * gap); }
     G.edge = [1, 1]; if (gap) G.edge[L > 0 ? 1 : 0] = 1 + Math.min(0.2, S.TUNE.edge * late * gap);
