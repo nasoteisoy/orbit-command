@@ -2,7 +2,7 @@
   const { B, U, dist, clamp } = OC;
   const S = OC.Sim = {};
   let G; // state
-  S.TUNE = { cmd: 1.4, idle: 0.92, wb: 0.12, up: 0.05, edge: 0.04, inc: [0.82, 0.91, 1.03], dmg: [0.95, 0.98, 1.02] };
+  S.TUNE = { cmd: 1.4, idle: 0.92, wb: 0.12, up: 0.05, edge: 0.04, inc: [0.82, 0.925, 1.03], dmg: [0.95, 0.98, 1.02] };
   const fx = S.fx = [];
   S.events = [];
   const rnd = Math.random;
@@ -870,7 +870,7 @@
       r.pct = r.max ? r.hp / r.max : 0;
       if (o.l === 1) {
         r.req = r.req.filter(q => q.i !== '🆘');
-        for (const p in r.fronts) { const f = r.fronts[p], all = S.force(+p, o.d, o.s); if (f.threat > 3 && all > 0 && f.threat > all * 1.6 && !G.tasks.some(t => t.s === o.s && t.d === o.d && t.p === +p && t.prio > 1)) r.req.push({ i: '🆘', text: 'Outnumbered at ' + PN(+p), p: +p, d: o.d, o: o.id }); }
+        for (const p in r.fronts) { const f = r.fronts[p], all = S.force(+p, o.d, o.s); if (f.threat > 3 && all > 0 && f.threat > all * 1.6 && !(o.s === 0 && G.planets[p].rally > G.t) && !G.tasks.some(t => t.s === o.s && t.d === o.d && t.p === +p && t.prio > 1)) r.req.push({ i: '🆘', text: 'Outnumbered at ' + PN(+p), p: +p, d: o.d, o: o.id }); }
         if (r.n && (r.pct < 0.55 || (r.str < 3 && r.threat > 1))) { const p = S.where(o); r.req.push({ i: '➕', text: 'Need fresh ' + (o.d === 'g' ? 'troops' : 'ships') + ' at ' + PN(p), p, d: o.d, o: o.id }); }
         const q = r.req.find(q => q.i === '🆘'); if (q) S.say(o, '🆘', 'outnumbered at ' + PN(q.p) + ', need help', q.p, o.d, 1);
         const w = r.req.find(q => q.i === '🚀'); if (w) S.say(o, '❌', 'can\'t land on ' + PN(w.p) + ', orbit held', w.p, 's', 1);
@@ -1386,9 +1386,9 @@
     if (q.i === '🆘') {
       // emergency drop: fresh units straight to that officer, and everyone there rallies
       const gen = C.off[q.o]; rally(q.p, q.d);
-      if (gen && gen.l === 1 && S.where(gen) === q.p) {
+      if (gen && gen.l === 1 && S.where(gen) === q.p && G.t >= (G.dropT || 0)) {
         const kid = S.kids(gen).find(c => c.p === q.p && !c.tr && C.grp[c.id]);
-        if (kid) { const h = homeOf(0, q.d, q.p); const n = q.d === 'g' ? 4 : 2; for (let i = 0; i < n; i++) { const u = join(q.d === 'g' ? 'inf' : 'corv', kid, h.x, h.y); fx.push({ k: 'drop', d: q.d, p: q.p, x: u.x, y: u.y, s: 0, t: 0, T: 1.5 }); } return '🪂 Emergency drop at ' + PN(q.p); }
+        if (kid) { G.dropT = G.t + 45; const h = homeOf(0, q.d, q.p); const n = q.d === 'g' ? 4 : 2; for (let i = 0; i < n; i++) { const u = join(q.d === 'g' ? 'inf' : 'corv', kid, h.x, h.y); fx.push({ k: 'drop', d: q.d, p: q.p, x: u.x, y: u.y, s: 0, t: 0, T: 1.5 }); } return '🪂 Emergency drop at ' + PN(q.p); }
       }
     }
     S.order(0, { d: q.d, k, p: q.p, prio: 2 });
