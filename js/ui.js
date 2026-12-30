@@ -1,7 +1,7 @@
 (function (OC) {
   const { B, U, Sim: S, View: V } = OC;
   const $ = id => document.getElementById(id);
-  const KEY = 'orbit-command-save-v3';
+  const KEY = 'orbit-command-save-v4';
   const audio = OC.createSpaceAudio();
   const UI = OC.UI = { run: false, paused: false, diff: 1, tool: null, panel: null };
   const ST = { idle: ['💤', 'Idle'], empty: ['▫️', 'No troops'], hold: ['🛡️', 'Holding'], scout: ['👁️', 'Scouting'], moving: ['🚀', 'Moving'], advance: ['⏩', 'Advancing'], blocked: ['⛔', 'Blocked'], fight: ['⚔️', 'Fighting'], pinned: ['📌', 'Pinned'], retreat: ['🔙', 'Falling back'] };
@@ -24,10 +24,11 @@
   // ---------- start / save ----------
   function hasSave() { try { return !!localStorage.getItem(KEY); } catch (e) { return false; } }
   UI.save = function () { if (!UI.run || S.G.over >= 0) return; try { localStorage.setItem(KEY, JSON.stringify(S.G)); } catch (e) {} };
-  function begin() { UI.run = true; UI.paused = false; $('start').hidden = true; $('end').hidden = true; $('hud').hidden = false; $('feed').innerHTML = ''; S.events.length = 0; closeAll(); V.focus = 3; V.home(true); barKey = ''; refresh(); audio.unlock(); }
+  function begin() { UI.run = true; UI.paused = false; $('start').hidden = true; $('end').hidden = true; $('hud').hidden = false; $('feed').innerHTML = ''; S.events.length = 0; closeAll(); V.reset(); V.focus = 3; V.home(true); cardKey = ''; fq.length = 0; $('flash').hidden = true; barKey = ''; refresh(); audio.unlock(); }
   $('bCont').hidden = !hasSave();
   $('diff').onclick = e => { const b = e.target.closest('button'); if (!b) return; UI.diff = +b.dataset.d; [...$('diff').children].forEach(c => c.classList.toggle('on', c === b)); };
-  $('bNew').onclick = () => { S.create({ diff: UI.diff }); S.G.qm = 1; begin(); toast('🔥 3 fronts are burning. Tap 🔥 to jump in'); };
+  $('mapc').onclick = e => { const b = e.target.closest('button'); if (!b) return; UI.rand = +b.dataset.m; [...$('mapc').children].forEach(c => c.classList.toggle('on', c === b)); };
+  $('bNew').onclick = () => { S.create({ diff: UI.diff, seed: UI.rand ? 1 + Math.floor(Math.random() * 99999) : 0 }); S.G.qm = 1; begin(); toast('🔥 3 fronts are burning. Tap 🔥 to jump in'); };
   $('bCont').onclick = () => { try { S.load(JSON.parse(localStorage.getItem(KEY))); S.rollupAll(); begin(); } catch (e) { localStorage.removeItem(KEY); $('bCont').hidden = true; } };
   $('bAgain').onclick = () => { $('end').hidden = true; $('hud').hidden = true; $('start').hidden = false; $('bCont').hidden = true; };
   window.addEventListener('pagehide', UI.save);
@@ -42,6 +43,8 @@
   $('bOrb').onclick = () => { const p = curP(); closeAll(); V.go(p, 's'); };
   $('bGnd').onclick = () => { const p = curP(); closeAll(); V.go(p, 'g'); };
   $('bHot').onclick = () => hot();
+  $('bNav').onclick = () => $('nav').classList.toggle('open');
+  $('navx').addEventListener('click', e => { if (e.target.id !== 'bIn' && e.target.id !== 'bOut') $('nav').classList.remove('open'); });
   const curP = () => V.layer() === 'gal' && V.sel ? V.sel.p : V.focus;
   function hot() {
     const L = [];
@@ -54,7 +57,7 @@
   }
   function jump(p, d) {
     closeAll();
-    if (d === 'g') { const C = S.cache().g[p]; const a = C.filter(u => !u.s), b = C.filter(u => u.s); if (a.length && b.length) { const m = S.center(a), n = S.center(b); return V.go(p, 'c', (m.x + n.x) / 2, (m.y + n.y) / 2); } }
+    if (d === 'g') { const C = S.cache().g[p]; const a = C.filter(u => !u.s), b = C.filter(u => u.s && S.sees(p, 'g', u)); if (a.length && b.length) { const f = a.find(u => u.shot && S.G.t - u.shot < 3); const m = f || S.center(a), n = S.center(b); return V.go(p, 'c', f ? m.x : (m.x + n.x) / 2, f ? m.y : (m.y + n.y) / 2); } }
     V.go(p, d);
   }
   UI.jump = jump;
@@ -74,11 +77,11 @@
       key += ts.map(t => t.id).join() + G.qm + G.auto[0];
       h = '<button data-a="qm" class="' + (G.qm ? 'on' : '') + '" title="Officers spend spare credits">🤖<span>Auto-buy</span><em>' + (G.qm ? 'ON' : 'OFF') + '</em></button>' +
         '<button data-a="auto" class="' + (G.auto[0] ? 'on' : '') + '" title="Officers pick their own fights">🧠<span>Initiative</span><em>' + (G.auto[0] ? 'ON' : 'OFF') + '</em></button>' +
-        '<button data-a="tree">🌳<span>Chain</span><em>&nbsp;</em></button><button data-a="tech">🔬<span>Upgrades</span><em>&nbsp;</em></button><button data-a="log">📜<span>Log</span><em>&nbsp;</em></button><i class="sep"></i>' +
-        ts.map(t => '<button data-t="' + t.id + '" title="Cancel order">' + OC.TASK_I[t.k] + '<span>' + domI(t.d) + PN(t.p) + '</span><em>✕</em></button>').join('');
+        '<button data-a="tree">🌳<span>Chain</span><em>&nbsp;</em></button><button data-a="tech">🔬<span>Upgrades</span><em>&nbsp;</em></button>' +
+        (ts.length ? '<button data-a="orders">📋<span>Orders</span><em>' + ts.length + '</em></button>' : '<button data-a="log">📜<span>Log</span><em>&nbsp;</em></button>');
     } else {
       const can = S.canBuildOn(0, p, L), bomb = S.canBomb(p, 0) && G.planets[p].own !== 0;
-      key += [can, bomb, UI.tool, G.planets[p].bombOn].join();
+      key += [can, bomb, UI.tool, G.planets[p].bombOn, G.dest[L]].join();
       for (const t of TOOLS[L]) {
         const D = B[t] || U[t], isU = !!U[t];
         if (t === 'inf' || t === 'corv') h += '<i class="sep"></i>';
@@ -86,9 +89,11 @@
         key += ok ? 1 : 0;
         h += '<button data-b="' + t + '" class="' + (UI.tool === t ? 'on' : '') + (ok ? '' : ' no') + '" style="' + (ok ? '' : 'opacity:.4') + '" title="' + D.name + '">' + (isU ? uIcon(t) : D.icon) + '<span>' + D.name + '</span><em>' + D.cost + '</em></button>';
       }
+      const dst = S.off(G.dest[L]);
+      h += '<button data-a="dest" class="' + (dst ? 'on' : '') + '" title="Who gets new units">📥<span>Send to</span><em>' + (dst ? dst.n : 'Auto') + '</em></button>';
       if (bomb) h += '<i class="sep"></i><button data-a="bomb" class="' + (G.planets[p].bombOn === 0 ? 'on' : '') + '">☄️<span>Bombard</span><em>' + (G.planets[p].bombOn === 0 ? 'ON' : 'OFF') + '</em></button>';
     }
-    if (key !== barKey) { barKey = key; $('bar').innerHTML = h; }
+    if (key !== barKey) { barKey = key; $('bar').innerHTML = h; $('bar').className = L; document.documentElement.style.setProperty('--bh', $('bar').offsetHeight + 'px'); }
     for (const b of $('bar').querySelectorAll('[data-b]')) b.classList.toggle('poor', G.cr[0] < (B[b.dataset.b] || U[b.dataset.b]).cost);
   }
   $('bar').onclick = e => {
@@ -97,17 +102,25 @@
     else if (b.dataset.a === 'qm') { G.qm = G.qm ? 0 : 1; toast(G.qm ? '🤖 Officers buy with spare credits' : '🤖 You buy everything'); }
     else if (b.dataset.a === 'auto') { G.auto[0] = !G.auto[0]; toast(G.auto[0] ? '🧠 Officers pick their own fights' : '🧠 Officers wait for your orders'); }
     else if (b.dataset.a === 'log') openPanel({ log: 1 });
+    else if (b.dataset.a === 'orders') openPanel({ orders: 1 });
+    else if (b.dataset.a === 'dest') { const r = b.getBoundingClientRect(); return destPop(V.layer(V.tg.z), r.left, r.top); }
     else if (b.dataset.a === 'tree') openPanel({ tree: 1 });
     else if (b.dataset.a === 'tech') openPanel({ tech: 1 });
     else if (b.dataset.a === 'bomb') { const pl = G.planets[p]; pl.bombOn = pl.bombOn === 0 ? -1 : 0; pl.bomb[0] = 0; toast(pl.bombOn === 0 ? '☄️ Bombarding ' + PN(p) : '☄️ Bombardment off'); }
     else {
       const t = b.dataset.b;
-      if (U[t]) { if (!S.producer(t, 0, p)) toast('Needs ' + B[U[t].from].icon + ' ' + B[U[t].from].name + ' here'); else if (S.train(t, 0, p)) { toast('⏳ ' + U[t].name + ' queued'); audio.pew(); } else toast(S.used(0) + U[t].str > S.cap(0) ? '📦 Supply full. Take more planets' : '💰 Not enough credits'); }
+      if (U[t]) { if (!S.producer(t, 0, p)) toast('Needs ' + B[U[t].from].icon + ' ' + B[U[t].from].name + ' here'); else if (S.train(t, 0, p)) { const dst = S.off(G.dest[U[t].dom]); toast('⏳ ' + U[t].name + ' queued' + (dst ? ' → ' + dst.n : '')); audio.pew(); } else toast(S.used(0) + U[t].str > S.cap(0) ? '📦 Supply full. Take more planets' : '💰 Not enough credits'); }
       else if (!S.canBuildOn(0, p, B[t].dom)) toast(B[t].dom === 'g' ? '🚩 Take ground here first' : '🚀 Win this orbit first');
       else setTool(UI.tool === t ? null : t);
     }
     refresh();
   };
+
+  function destPop(d, sx, sy) {
+    const cur = S.G.dest[d];
+    showPop('<h3>📥 New ' + (d === 'g' ? 'troops' : 'ships') + ' join<i class="sp"></i><button class="x" data-k="x">✕</button></h3><div class="row chips"><button data-w="0" class="' + (!cur ? 'on' : '') + '">🧠 Auto</button>' + S.kids(S.master(0, d)).map(k => '<button data-w="' + k.id + '" class="' + (cur === k.id ? 'on' : '') + '">' + k.n + ' <small style="opacity:.6">' + PN(S.where(k)).slice(0, 3) + '</small></button>').join('') + '</div>', sx, sy);
+    $('pop').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.w != null) { S.setDest(d, +b.dataset.w); toast(S.G.dest[d] ? '📥 New units join ' + S.title(S.off(S.G.dest[d])) : '🧠 New units go where needed'); } closePop(); refresh(); };
+  }
 
   // ---------- placement ----------
   function setTool(t) {
@@ -179,7 +192,12 @@
       return;
     }
     tap(e.clientX, e.clientY);
+    if (d.touch) guard = performance.now() + 350;
   };
+  // swallow the synthetic click that follows a touch which just opened a popup under the finger
+  let guard = 0;
+  $('hud').addEventListener('click', e => { if (performance.now() < guard) { guard = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+  $('hud').addEventListener('pointerdown', () => { guard = 0; }, true);
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   window.addEventListener('keydown', e => { if (!UI.run) return; if (e.key === ' ') { e.preventDefault(); $('bPause').click(); } if (e.key === 'Escape') closeAll(); if (e.key === '+' || e.key === '=') V.step(1); if (e.key === '-') V.step(-1); if (e.key === 'Enter' && UI.tool) confirm(); });
 
@@ -194,7 +212,7 @@
       lastTap = { t: performance.now(), p }; V.focus = p;
       return orderPop({ p, x: null, y: null, d: 'g', gal: 1 }, sx, sy);
     }
-    const tag = V.tags.find(t => Math.abs(t.x - sx) < t.w / 2 + 4 && Math.abs(t.y - sy) < 13);
+    const tag = V.tags.find(t => Math.abs(t.x - sx) < Math.max(22, t.w / 2 + 4) && Math.abs(t.y - sy) < 22);
     if (tag) return openPanel({ o: tag.o });
     const p = V.focus, [lx, ly] = local(sx, sy), r = Math.hypot(lx, ly), C = S.cache();
     const d = r < OC.R * 1.05 ? 'g' : 's';
@@ -209,7 +227,7 @@
     const el = $('pop'); el.innerHTML = h; el.hidden = false;
     const w = el.offsetWidth, hh = el.offsetHeight;
     el.style.left = OC.clamp(sx + 16 + w > V.W ? sx - w - 16 : sx + 16, 8, V.W - w - 8) + 'px';
-    el.style.top = OC.clamp(sy - hh / 2, 60, Math.max(60, V.H - hh - 84)) + 'px';
+    el.style.top = OC.clamp(sy - hh / 2, 60, Math.max(60, V.H - hh - $('bar').offsetHeight - 6)) + 'px';
   }
   const TRAIT = { cap: 'Capital: tough defenders', ore: 'Rich ore: extra 💰', rec: 'Recruits: faster troops', fort: 'Fortress: hard to take', dock: 'Docks: faster ships' };
   function orderPop(o, sx, sy) {
@@ -217,11 +235,14 @@
     const gens = S.kids(S.master(0, o.d)).filter(k => S.strength(k) > 0);
     const P = OC.PLANETS[o.p]; const title = o.gal ? '🪐 ' + PN(o.p) : o.d === 'g' ? '📍 ' + S.spotName(o.p, o.x, o.y) : '🛰️ ' + PN(o.p) + ' orbit';
     let h = '<h3>' + title + '<i class="sp"></i><button class="x" data-k="x">✕</button></h3>';
-    if (o.gal) h += '<div class="trait">' + P.ti + ' ' + TRAIT[P.tr] + (P.tr === 'cap' && o.p === 8 && !S.exposed(8) ? ' · 🔒 needs ' + (S.G.t > 1200 ? 5 : 6) + ' worlds' : '') + (S.G.planets[o.p].own === 0 && !S.supplied(0, o.p) ? ' · ⚠️ cut off' : '') + '</div>';
+    if (o.gal) h += '<div class="trait">' + P.ti + ' ' + TRAIT[P.tr] + (P.tr === 'cap' && o.p === 8 && !S.exposed(8) ? ' · 🔒 needs ' + S.need() + ' worlds' : '') + (S.G.planets[o.p].own === 0 && !S.supplied(0, o.p) ? ' · ⚠️ cut off' : '') + '</div>';
+    const bio = OC.bio(o.p), kn = S.known(0, o.p, o.d, 2);
+    if (o.gal || o.d === 'g') h += '<div class="trait">' + bio.i + ' ' + bio.n + ': ' + bio.d + '</div>';
+    if (S.G.planets[o.p].own !== 0) h += '<div class="trait r">' + domI(o.d) + ' ' + S.intelText(kn) + '</div>';
     if (o.gal) h += '<div class="row chips"><button data-d="g" class="' + (o.d === 'g' ? 'on' : '') + '" style="flex:1">🪖 Army</button><button data-d="s" class="' + (o.d === 's' ? 'on' : '') + '" style="flex:1">🚀 Fleet</button></div>';
     h += '<div class="row ord"><button data-k="attack">⚔️<span>Attack</span></button><button data-k="defend">🛡️<span>Hold</span></button><button data-k="scout">👁️<span>Scout</span></button><button data-k="prio" class="' + (o.prio > 1 ? 'on' : '') + '">⭐<span>First</span></button></div>';
     h += '<div class="row chips"><button data-w="0" class="' + (!o.who ? 'on' : '') + '">🧠 Auto</button>' + gens.map(k => '<button data-w="' + k.id + '" class="' + (o.who === k.id ? 'on' : '') + '">' + k.n + ' <small style="opacity:.6">' + PN(S.where(k)).slice(0, 3) + '</small></button>').join('') + '</div>';
-    if (o.gal) h += '<div class="row"><button data-k="goS">🛰️ Orbit</button><button data-k="goG">🌍 Land</button></div>';
+    if (o.gal) h += '<div class="row"><button data-k="goS">🛰️ Orbit</button><button data-k="goG">🌍 Land</button>' + (S.G.planets[o.p].own !== 0 && !(kn.live && kn.full) ? '<button data-k="probe" ' + (S.probing(o.p) ? 'disabled' : '') + '>🔭 ' + (S.probing(o.p) ? '…' : '💰' + S.PROBE) + '</button>' : '') + '</div>';
     else h += '<div class="row chips"><button data-k="whole" style="flex:1">🌐 Whole ' + (o.d === 'g' ? 'planet' : 'orbit') + ' instead</button></div>';
     $('pop').onpointerdown = null;
     showPop(h, sx, sy);
@@ -230,6 +251,7 @@
       if (b.dataset.d) { o.d = b.dataset.d; o.who = 0; return orderPop(o, sx, sy); }
       if (b.dataset.w) { o.who = +b.dataset.w; return orderPop(o, sx, sy); }
       if (k === 'x') return closePop();
+      if (k === 'probe') { if (S.probe(0, o.p)) { toast('🔭 Probe launched to ' + PN(o.p)); audio.pew(); closePop(); } else toast('💰 Not enough credits'); return; }
       if (k === 'prio') { o.prio = o.prio > 1 ? 1 : 2; return orderPop(o, sx, sy); }
       if (k === 'whole') { o.x = o.y = null; o.gal = 1; return orderPop(o, sx, sy); }
       if (k === 'goS' || k === 'goG') { closePop(); return V.go(o.p, k === 'goS' ? 's' : 'g'); }
@@ -268,32 +290,35 @@
       const w = F[0], best = F[F.length - 1];
       let s = F.length + ' front' + (F.length > 1 ? 's' : '') + ' active. ';
       s += w.str < w.threat * 0.8 ? PN(w.p) + ' is in trouble.' : 'We hold the edge' + (F.length > 1 ? ', best at ' + PN(best.p) : ' at ' + PN(w.p)) + '.';
-      return s;
+      return s + ' ' + S.intelText({ n: r.en, age: Math.max(6, r.age) }) + '.';
     }
     const t = o.tasks[0]; if (!t) return 'Awaiting orders.';
+    if (o.call && o.call.until > S.G.t) return o.call.i + ' ' + o.call.text;
     return OC.TASK_I[t.k] + ' ' + t.why + (o.l > 0 && t.label && t.label !== PN(t.p) ? ' → ' + t.label : '') + ' (' + PN(t.p) + ')';
   }
   function drawPanel() {
     const pn = UI.panel; if (!pn || hold) return; let h = '';
     const X = '<i class="sp"></i><button class="x" data-a="x">✕</button>';
-    if (pn.menu) h = '<h3>☰ Menu' + X + '</h3><div class="row"><button data-a="mute">' + (audio.muted ? '🔇 Sound off' : '🔊 Sound on') + '</button></div><div class="row"><button data-a="qm">🤖 Auto-buy: ' + (S.G.qm ? 'ON' : 'OFF') + '</button><button data-a="auto">🧠 Initiative: ' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div><div class="row"><button data-a="tree">🌳 Chain</button><button data-a="tech">🔬 Upgrades</button><button data-a="log">📜 Log</button></div><div class="row"><button data-a="quit">💾 Save & quit</button></div><ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold all 3 posts to take a planet</li><li><span>🚀</span>Clear the orbit before landing</li><li><span>🎖️</span>Your orders give +15% damage. ⭐ First sends two officers</li><li><span>👁️</span>Scouting marks targets: +15% damage</li><li><span>🏅</span>Officers earn ★ from victories</li><li><span>💥</span>Tanks beat squads, artillery breaks bases</li><li><span>🚀</span>Frigate › Corvette › Cruiser › Frigate</li><li><span>🔒</span>Hold 6 worlds to storm the capital</li></ul>';
+    if (pn.menu) h = '<h3>☰ Menu' + X + '</h3><div class="row"><button data-a="mute">' + (audio.muted ? '🔇 Sound off' : '🔊 Sound on') + '</button></div><div class="row"><button data-a="qm">🤖 Auto-buy: ' + (S.G.qm ? 'ON' : 'OFF') + '</button><button data-a="auto">🧠 Initiative: ' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div><div class="row"><button data-a="tree">🌳 Chain</button><button data-a="tech">🔬 Upgrades</button><button data-a="log">📜 Log</button></div><div class="row"><button data-a="quit">💾 Save & quit</button></div><ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold the posts to take a planet</li><li><span>🔭</span>Probe or scout to reveal enemies. Old reports fade</li><li><span>📥</span>Pick who gets new units. Set a stance per officer</li><li><span>🚀</span>Clear the orbit before landing</li><li><span>🎖️</span>Your orders rally troops: +40% damage. ⭐ First sends two officers</li><li><span>👁️</span>Scouting marks targets: +15% damage</li><li><span>🏅</span>Officers earn ★ from victories</li><li><span>💥</span>Tanks beat squads, artillery breaks bases</li><li><span>🚀</span>Frigate › Corvette › Cruiser › Frigate</li><li><span>🔒</span>Hold 6 worlds to storm the capital</li><li><span>⏱</span>After 25:00, a 3-world lead wins</li></ul>';
     else if (pn.tech) h = '<h3>🔬 Upgrades' + X + '</h3>' + [['g', '🪖', 'Army weapons', '+8% ground damage'], ['s', '🚀', 'Fleet weapons', '+8% ship damage'], ['e', '💰', 'Industry', '+12% income']].map(([k, i, n, d]) => { const l = S.G.tech[0][k], c = S.techCost(0, k); return '<div class="it"><span style="font-size:22px">' + i + '</span><div class="g">' + n + ' <span style="color:#ffd166">' + '●'.repeat(l) + '○'.repeat(5 - l) + '</span><small>' + d + '</small></div><button class="go" data-u="' + k + '" ' + (c && S.G.cr[0] >= c ? '' : 'disabled') + '>' + (c ? '💰' + c : 'MAX') + '</button></div>'; }).join('');
     else if (pn.tree) h = '<h3>🌳 Chain of command' + X + '</h3><div class="tree"><div class="tn">👑 You</div>' + ['g', 's'].map(d => node(S.master(0, d))).join('') + '</div>';
-    else if (pn.log) h = '<h3>📜 Command log' + X + '</h3>' + (S.G.feed.slice().reverse().map(e => '<div class="it" data-j="' + e.p + ',' + e.d + '"><span>' + e.icon + '</span><div class="g">' + e.text + '<small>' + e.who + ' · ' + clock(e.t) + '</small></div></div>').join('') || '<p>Nothing yet.</p>');
+    else if (pn.orders) h = '<h3>📋 Orders' + X + '</h3>' + (S.G.tasks.filter(t => !t.s).map(t => '<div class="it"><span>' + OC.TASK_I[t.k] + (t.prio > 1 ? '⭐' : '') + '</span><div class="g" data-j="' + t.p + ',' + t.d + '">' + domI(t.d) + ' ' + PN(t.p) + '<small>' + t.why + '</small></div><button class="go" data-t="' + t.id + '">✕</button></div>').join('') || '<p>No orders.</p>');
+    else if (pn.log) h = '<h3>📜 Command log' + X + '</h3>' + (S.G.feed.slice().reverse().map(e => '<div class="it" data-j="' + e.p + ',' + e.d + '"><span>' + e.icon + '</span><div class="g">' + e.text + (e.n > 1 ? ' ×' + e.n : '') + '<small>' + e.who + ' · ' + clock(e.t) + '</small></div></div>').join('') || '<p>Nothing yet.</p>');
     else {
       const o = S.off(pn.o), r = o.rep; if (!r) return;
       const chain = []; for (let q = S.off(o.up); q; q = S.off(q.up)) chain.unshift(q);
       h += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:6px">' + chain.map(q => '<span class="crumb" data-o="' + q.id + '">' + q.n + ' ›</span>').join(' ') + X + '</div>';
-      h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + (S.rank(o) ? ' <span style="color:#ffd166">' + '★'.repeat(S.rank(o)) + '</span>' : '') + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', 'Field command'][o.l] + '</div></div></div>';
+      h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + (S.rank(o) ? ' <span style="color:#ffd166">' + '★'.repeat(S.rank(o)) + '</span>' : '') + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', S.ord(o.num) + (o.d === 'g' ? ' company' : ' wing')][o.l] + '</div></div></div>';
       h += '<div class="say">“' + summary(o) + '”</div>';
-      h += '<div class="stats"><div>' + r.n + '<small>' + (o.d === 'g' ? 'Units' : 'Ships') + '</small></div><div>' + Math.round(r.pct * 100) + '%<small>Health</small></div><div class="r">' + Math.round(r.threat) + '<small>Threat</small></div><div>' + r.lost + '<small>Lost</small></div></div>';
-      if (o.l === 0) h += '<div class="row chips">' + ['🐢 Cautious', '⚖️ Balanced', '🔥 Aggressive'].map((n, i) => '<button style="flex:1" data-p="' + i + '" class="' + (S.G.post[o.d] === i ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+      h += '<div class="stats"><div>' + r.n + '<small>' + (o.d === 'g' ? 'Units' : 'Ships') + '</small></div><div>' + Math.round(r.pct * 100) + '%<small>Health</small></div><div class="r">' + (o.l < 2 && r.en ? '~' : '') + r.en + '<small>' + (o.l < 2 && r.en ? '⏱' + S.age(r.age) : 'Enemy') + '</small></div><div>' + r.lost + '<small>Lost</small></div></div>';
+      if (o.l < 2) h += '<div class="row chips">' + ['🐢 Cautious', '⚖️ Balanced', '🔥 Aggressive'].map((n, i) => '<button style="flex:1" data-p="' + i + '" class="' + (S.stance(o) === i ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+      if (o.l === 1) { const on = S.G.dest[o.d] === o.id; h += '<div class="row"><button data-a="dest" class="' + (on ? 'on' : '') + '">📥 ' + (on ? 'Getting all new ' + (o.d === 'g' ? 'troops' : 'ships') + ' ✓' : 'Send new ' + (o.d === 'g' ? 'troops' : 'ships') + ' here') + '</button></div>'; }
       if (r.req.length) h += '<div class="sec">Requests</div>' + r.req.slice(0, 4).map((q, i) => '<div class="it"><span>' + q.i + '</span><div class="g" data-j="' + q.p + ',' + q.d + '">' + q.text + '</div><button class="go" data-r="' + i + '">👍 Send</button></div>').join('');
       if (o.l === 0) {
         const F = Object.values(r.fronts).sort((a, b) => b.threat - a.threat);
-        h += '<div class="sec">Fronts</div>' + F.map(f => '<div class="it" data-j="' + f.p + ',' + o.d + '"><span>' + ST[f.st][0] + '</span><div class="g">' + PN(f.p) + ' <small style="display:inline"><b class="b">' + Math.round(f.str) + '</b>' + (f.threat > 0.3 ? ' vs <b class="r">' + Math.round(f.threat) + '</b>' : '') + '</small>' + (f.threat > 0.3 ? '<div class="vs"><i style="width:' + Math.round(100 * f.str / (f.str + f.threat)) + '%"></i></div>' : '') + '</div>🔍</div>').join('');
+        h += '<div class="sec">Fronts · strength</div>' + F.map(f => '<div class="it" data-j="' + f.p + ',' + o.d + '"><span>' + ST[f.st][0] + '</span><div class="g">' + PN(f.p) + ' <small style="display:inline"><b class="b">' + Math.round(f.str) + '</b>' + (f.unk ? ' vs <b class="r">?</b>' : f.threat > 0.3 ? ' vs <b class="r">~' + Math.round(f.threat) + '</b> · ⏱' + S.age(f.age) : '') + '</small>' + (f.threat > 0.3 ? '<div class="vs"><i style="width:' + Math.round(100 * f.str / (f.str + f.threat)) + '%"></i></div>' : '') + '</div>🔍</div>').join('');
       }
-      if (o.l < 2) h += '<div class="sec">Under command</div>' + S.kids(o).filter(k => k.rep).map(k => { const t = k.tasks[0]; return '<div class="it" data-o="' + k.id + '">' + face(k, 34) + '<div class="g">' + S.title(k) + (S.rank(k) ? ' ★' + S.rank(k) : '') + ' · ' + k.rep.n + '<small>' + (t && k.rep.n ? OC.TASK_I[t.k] + ' ' + (o.l === 0 ? PN(t.p) + ' — ' + t.why : t.label) : 'Rebuilding') + '</small>' + hpBar(k.rep.pct) + '</div><span>' + ST[k.rep.st][0] + '</span>›</div>'; }).join('');
+      if (o.l < 2) h += '<div class="sec">Under command</div>' + S.kids(o).filter(k => k.rep).map(k => { const t = k.tasks[0]; return '<div class="it" data-o="' + k.id + '">' + face(k, 34) + '<div class="g">' + S.title(k) + (S.rank(k) ? ' ★' + S.rank(k) : '') + ' · ' + k.rep.n + (k.l === 1 ? ' ' + ['🐢', '⚖️', '🔥'][S.stance(k)] + (S.G.dest[k.d] === k.id ? '📥' : '') : '') + '<small>' + (t && k.rep.n ? OC.TASK_I[t.k] + ' ' + (o.l === 0 ? PN(t.p) + ' — ' + t.why + (k.rep.en ? ' · ~' + k.rep.en + ' enemy' : '') : t.label) : 'Rebuilding') + '</small>' + hpBar(k.rep.pct) + '</div><span>' + ST[k.rep.st][0] + '</span>›</div>'; }).join('');
       if (o.l > 0 && r.n) h += '<div class="row"><button data-j="' + S.where(o) + ',' + o.d + ',' + o.id + '">🔍 Go to ' + o.n + '</button></div>';
       if (o.plan && o.plan.alts.length && r.n) h += '<div class="sec">⚖️ Plan chosen</div>' + o.plan.alts.map((a, i) => '<div class="alt ' + (i ? '' : 'w') + '"><span>' + (i ? '' : '✓ ') + a.split.filter(q => q.n).map(q => q.n + '× ' + OC.TASK_I[q.k] + ' ' + q.label).join(' · ') + '</span><b>' + Math.round(a.score * 100) + '</b></div>').join('');
       if (o.log && o.log.length) h += '<div class="sec">Recent</div>' + o.log.slice().reverse().slice(0, 4).map(e => '<div class="alt"><span>' + e.icon + ' ' + e.text + '</span><span>' + clock(e.t) + '</span></div>').join('');
@@ -302,11 +327,11 @@
   }
   function node(o) {
     const r = o.rep; if (!r || (o.l === 2 && !r.n)) return ''; const t = o.tasks[0];
-    return '<div class="tb"><div class="tn" data-o="' + o.id + '">' + (o.l ? '' : domI(o.d) + ' ') + '<b>' + S.title(o) + '</b> ' + ST[r.st][0] + ' <span class="b">' + r.n + '</span>' + (t && o.l ? ' <small>' + OC.TASK_I[t.k] + ' ' + (o.l === 1 ? PN(t.p) : t.label) + '</small>' : '') + '</div>' + (o.l < 2 ? S.kids(o).map(node).join('') : '') + '</div>';
+    return '<div class="tb"><div class="tn" data-o="' + o.id + '">' + (o.l ? '' : domI(o.d) + ' ') + '<b>' + S.title(o) + '</b> ' + ST[r.st][0] + (o.l < 2 ? ['🐢', '⚖️', '🔥'][S.stance(o)] : '') + ' <span class="b">' + r.n + '</span>' + (t && o.l ? ' <small>' + OC.TASK_I[t.k] + ' ' + (o.l === 1 ? PN(t.p) : t.label) + '</small>' : '') + '</div>' + (o.l < 2 ? S.kids(o).map(node).join('') : '') + '</div>';
   }
   const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
   $('panel').onclick = e => {
-    const el = e.target.closest('[data-a],[data-o],[data-j],[data-r],[data-u],[data-p]'); if (!el) return; hold = false; const a = el.dataset.a;
+    const el = e.target.closest('[data-a],[data-o],[data-j],[data-r],[data-u],[data-p],[data-t]'); if (!el) return; hold = false; const a = el.dataset.a;
     if (a === 'x') return closePanel();
     if (a === 'tree' || a === 'tech' || a === 'log') return openPanel({ [a]: 1 });
     if (a === 'mute') { audio.setMuted(!audio.muted); audio.unlock(); }
@@ -314,25 +339,26 @@
     if (a === 'auto') S.G.auto[0] = !S.G.auto[0];
     if (a === 'quit') { UI.save(); UI.run = false; closeAll(); $('hud').hidden = true; $('start').hidden = false; $('bCont').hidden = !hasSave(); return; }
     if (el.dataset.u && S.research(0, el.dataset.u)) { audio.alarm(); toast('🔬 Upgrade complete'); }
-    if (el.dataset.p) S.setPost(S.off(UI.panel.o).d, +el.dataset.p);
+    if (el.dataset.p) S.setStance(S.off(UI.panel.o), +el.dataset.p);
+    if (el.dataset.t) { S.cancel(+el.dataset.t); toast('✕ Order cancelled'); }
+    if (a === 'dest') { const o = S.off(UI.panel.o), on = S.G.dest[o.d] === o.id; S.setDest(o.d, on ? 0 : o.id); toast(on ? '🧠 New units go where needed' : '📥 New units join ' + S.title(o)); }
     if (el.dataset.o) return openPanel({ o: +el.dataset.o });
     if (el.dataset.r) {
       const q = S.off(UI.panel.o).rep.req[+el.dataset.r];
-      if (q.i === '➕') { let n = 0; const t = q.d === 'g' ? 'inf' : 'corv'; const ps = [q.p].concat(OC.PLANETS.map((_, i) => i).sort((x, y) => OC.hops[q.p][x] - OC.hops[q.p][y])); for (const p of ps) while (n < 3 && S.train(t, 0, p)) n++; toast(n ? '➕ ' + n + ' reinforcements queued' : '💰 Can\'t afford reinforcements'); }
-      else { S.order(0, { d: q.d, k: q.d === 's' || S.G.planets[q.p].own !== 0 ? 'attack' : 'defend', p: q.p, prio: 2 }); toast('👍 Reinforcements ordered to ' + PN(q.p)); }
+      if (q) toast(S.grant(q));
       S.rollupAll();
     }
     if (el.dataset.j) { const [p, d, id] = el.dataset.j.split(','); if (+p < 0) return; jump(+p, d); if (id) { const o = S.off(+id); V.selO = o.id; if (d === 'g') { const us = S.leaves(o).filter(l => l.p === +p && !l.tr).flatMap(S.unitsOf); if (us.length) { const c = S.center(us); V.go(+p, 'c', c.x, c.y); } } } return; }
     drawPanel(); refresh();
   };
 
-  const HINTS = [['🔥 Tap here or zoom into a burning planet', () => V.layer() !== 'gal'], ['🎖️ Tap a Grand officer to hear his report', () => UI.panel && UI.panel.o], ['⚔️ Tap any spot and give an order', () => S.G.tasks.some(t => !t.s)], ['🏗️ Go to 🪐 Aurelia and build something', () => S.G.stats.built[0] > (UI.b0 || 0)]];
+  const HINTS = [['🔥 Tap here or zoom into a burning planet', () => V.layer() !== 'gal'], ['🎖️ Tap a Grand officer to hear his report', () => UI.panel && UI.panel.o], ['⚔️ Tap any spot and give an order', () => S.G.tasks.some(t => !t.s)], ['🏗️ Go home 👑 and build something', () => S.G.stats.built[0] > (UI.b0 || 0)]];
   $('hint').onclick = () => { const i = S.G.hint || 0; if (i === 0) hot(); else if (i === 1) openPanel({ o: S.master(0, 'g').id }); else if (i === 3) { closeAll(); V.go(0, 'g'); } else S.G.hint = i + 1; };
   function hints() {
     const G = S.G; let i = G.hint || 0;
     if (i === 3 && UI.b0 == null) UI.b0 = G.stats.built[0];
     if (HINTS[i] && HINTS[i][1]()) { G.hint = ++i; UI.b0 = G.stats.built[0]; }
-    const show = !!HINTS[i] && !UI.panel && !UI.tool && $('pop').hidden && G.t < 600;
+    const show = !!HINTS[i] && !UI.panel && !UI.tool && $('pop').hidden && G.t < 600 ;
     $('hint').hidden = !show; if (show && $('hint').textContent !== HINTS[i][0]) $('hint').textContent = HINTS[i][0];
   }
   // ---------- HUD ----------
@@ -347,32 +373,61 @@
     const L = V.layer(V.tg.z);
     $('bGal').classList.toggle('on', L === 'gal'); $('bOrb').classList.toggle('on', L === 's'); $('bGnd').classList.toggle('on', L === 'g');
     if (UI.tool && (L !== B[UI.tool].dom) && !V.fly) setTool(null);
-    const oc = S.orbitCtl(V.focus);
-    $('where').textContent = L === 'gal' ? '' : G.planets.length && OC.PLANETS[V.focus].ti + ' ' + PN(V.focus) + ' · ' + (L === 'g' ? 'Ground' : 'Orbit') + (oc === 0 ? ' · 🔵 orbit' : oc === 1 ? ' · 🔴 orbit' : '');
+    const kn = L === 'gal' ? null : S.known(0, V.focus, L, 2), oc = kn && kn.live ? S.orbitCtl(V.focus) : -1;
+    $('where').textContent = L === 'gal' ? '' : OC.bio(V.focus).i + ' ' + PN(V.focus) + ' · ' + (L === 'g' ? 'Ground' : 'Orbit') + (!kn.live ? ' · ' + S.intelText(kn) : oc === 0 ? ' · 🔵 orbit' : oc === 1 ? ' · 🔴 orbit' : '');
     let h = '';
     for (const d of ['g', 's']) {
       const o = S.master(0, d), r = o.rep; if (!r) continue;
       const F = Object.values(r.fronts).filter(f => f.threat > 0.3).length;
-      h += '<div class="mcard ' + (r.req.some(q => q.i === '🆘') ? 'alert' : '') + '" data-o="' + o.id + '"><div class="t">' + domI(d) + ' ' + S.title(o) + '</div><div class="s"><span>' + ST[r.st][0] + '</span><span class="b">■' + r.n + '</span><span>🔥' + F + '</span>' + (r.req.length ? '<span>❗' + r.req.length + '</span>' : '') + '</div>' + hpBar(r.pct) + '</div>';
+      h += '<div class="mcard ' + (r.req.some(q => q.i === '🆘') ? 'alert' : '') + '" data-o="' + o.id + '"><div class="t">' + domI(d) + ' ' + S.title(o) + '</div><div class="s"><span>' + ST[r.st][0] + '</span><span class="b">■' + r.n + '</span><span>🔥' + F + '</span>' + (r.en ? '<span class="r">~' + r.en + '</span>' : '') + (r.req.length ? '<span>❗' + r.req.length + '</span>' : '') + '</div>' + hpBar(r.pct) + '</div>';
     }
     if (h !== mHTML) { mHTML = h; $('masters').innerHTML = h; }
-    drawBar(); hints();
+    drawBar(); drawCards(); hints();
   }
   UI.refresh = refresh;
   $('masters').onclick = e => { const c = e.target.closest('[data-o]'); if (!c) return; if (UI.panel && UI.panel.o === +c.dataset.o) closePanel(); else openPanel({ o: +c.dataset.o }); };
+  let cardKey = '';
+  function drawCards() {
+    const cs = S.cards().slice(0, V.W < 700 ? 1 : 2), key = cs.map(c => c.id).join();
+    if (key === cardKey) return; cardKey = key;
+    $('cards').innerHTML = cs.map(c => { const o = S.off(c.o); return '<div class="rc" data-c="' + c.id + '"><div class="rq" data-j="1">' + face(o, 36) + '<div><b>' + c.who + '</b><div>' + c.i + ' ' + c.text + '</div></div></div><button data-y="1" class="yes">👍 Send</button><button data-y="0">✖️</button></div>'; }).join('');
+  }
+  $('cards').onclick = e => {
+    const el = e.target.closest('[data-c]'); if (!el) return; const c = S.cards().find(c => c.id === +el.dataset.c); if (!c) return;
+    const b = e.target.closest('button');
+    if (!b) return jump(c.p, c.d);
+    const r = S.answer(c.id, b.dataset.y === '1'); if (r) { toast(r); audio.pew(); }
+    refresh();
+  };
+  const fq = [];
+  function flashNext() {
+    const el = $('flash'); if (!fq.length) { el.hidden = true; return; }
+    const f = fq.shift();
+    el.className = f.k;
+    el.innerHTML = (f.was ? '<div class="was">' + face(f.was, 48) + '<small>⚰️ ' + f.was.n + '</small></div><span>➜</span>' : '<span>🏅</span>') + '<div>' + face(f.now, 56) + '<b>' + f.now.n + '</b><small>' + f.text + '</small></div>';
+    el.onclick = () => { el.hidden = true; openPanel({ o: f.o }); };
+    el.hidden = false; clearTimeout(flashNext.h); flashNext.h = setTimeout(flashNext, 3200);
+  }
+  let lastFeed = 0;
   function feed(e) {
     if (e.built) { toast(B[e.built.t].icon + ' ' + B[e.built.t].name + ' ready'); return; }
-    const f = $('feed'), el = document.createElement('div');
-    el.className = 'fe' + (e.imp ? ' imp' : ''); el.innerHTML = e.icon + ' <b>' + e.who + ':</b> ' + e.text;
+    if (e.flash) { if (fq.length < 2) fq.push(e.flash); if ($('flash').hidden) flashNext(); return; }
+    const f = $('feed');
+    if (e.merge) { const el = f.querySelector('[data-e="' + e.merge.id + '"] em'); if (el) el.textContent = ' ×' + e.merge.n; return; }
+    const now = performance.now();
+    if (e.imp < 2 && now - lastFeed < (e.imp ? 1500 : 3500)) return; // keep the feed calm at high speed
+    lastFeed = now;
+    const el = document.createElement('div'); el.dataset.e = e.id;
+    el.className = 'fe' + (e.imp ? ' imp' : ''); el.innerHTML = e.icon + ' <b>' + e.who + ':</b> ' + e.text + '<em></em>';
     el.onclick = () => e.p >= 0 && jump(e.p, e.d);
-    f.prepend(el); const max = V.W < 700 ? 2 : 5; while (f.children.length > max) f.lastChild.remove();
-    setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, e.imp ? 11000 : 7000);
+    f.prepend(el); const max = V.W < 700 ? (S.cards().length ? 1 : 2) : 4; while (f.children.length > max) f.lastChild.remove();
+    setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, e.imp ? 9000 : 6000);
     if (e.imp > 1) audio.alarm();
   }
 
   // ---------- loop ----------
   V.init(cv); S.create();
-  window.addEventListener('resize', () => V.resize());
+  window.addEventListener('resize', () => { V.resize(); barKey = ''; });
   let slowF = 0, last = performance.now(), acc = 0, tick = 0, saveT = 0;
   function frame(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -384,7 +439,7 @@
       tick -= dt; if (tick <= 0) { tick = 0.4; refresh(); drawPanel(); }
       saveT += dt; if (saveT > 8) { saveT = 0; UI.save(); }
       if (S.G.over >= 0) { UI.run = false; localStorage.removeItem(KEY); closeAll(); const w = S.G.over === 0; $('endI').textContent = w ? '🏆' : '💥'; $('endT').textContent = w ? 'Victory' : 'Defeat'; $('endS').textContent = '⏱ ' + clock(S.G.t) + '   💥 ' + S.G.stats.kills[0] + '   💀 ' + S.G.stats.kills[1]; $('end').hidden = false; }
-    } else if (!$('start').hidden) { S.step(0.05); S.events.length = 0; if (S.G.over >= 0) S.create(); }
+    } else if (!$('start').hidden) { S.step(0.05); S.events.length = 0; if (S.G.over >= 0) { S.create(); V.reset(); } }
     V.draw(dt);
     // drop resolution on slow devices
     if (UI.run && !V.lowQ) { slowF = dt > 0.04 ? slowF + 1 : Math.max(0, slowF - 0.5); if (slowF > 90) { V.lowQ = 1; V.maxDpr = 1; V.resize(); } }

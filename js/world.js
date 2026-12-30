@@ -42,45 +42,146 @@ window.OC = window.OC || {};
   // damage multipliers attacker>target
   OC.VS = { inf: { veh: 0.7 }, veh: { inf: 1.4, arty: 1.3 }, arty: { veh: 1.3 }, corv: { cruiser: 1.4, frig: 0.8 }, frig: { corv: 1.5, cruiser: 0.8 }, cruiser: { corv: 0.8, frig: 1.4 } };
   OC.LANES = [[0, 1], [0, 2], [1, 4], [1, 3], [2, 5], [2, 3], [3, 4], [3, 5], [4, 6], [3, 6], [5, 7], [3, 7], [6, 8], [7, 8]];
-  OC.ADJ = OC.PLANETS.map(() => []);
-  for (const [a, b] of OC.LANES) { OC.ADJ[a].push(b); OC.ADJ[b].push(a); }
-
+  const CLASSIC = OC.PLANETS.map(p => Object.assign({}, p)), CLANES = OC.LANES.slice();
+  // Biome character: gameplay modifiers and the shape of the battlefield
+  OC.BIO = {
+    terra:  { i: '🌍', n: 'Plains', d: 'Mixed ground', speed: 1, sight: 1, cover: 0.8, range: 1, posts: [5, 5], kind: 'lake', groves: 5, hills: 3, names: ['Ford', 'Mill', 'Farm', 'Cross', 'Orchard'] },
+    desert: { i: '🏜️', n: 'Desert', d: 'Open dunes, long sight', speed: 1.1, sight: 1.3, cover: 0.85, range: 1.1, posts: [6, 7], kind: 'mesa', groves: 2, hills: 5, names: ['Oasis', 'Dune', 'Well', 'Mesa', 'Bazaar'] },
+    ice:    { i: '❄️', n: 'Ice', d: 'Crevasse crossings, slow', speed: 0.9, sight: 1.1, cover: 0.85, range: 1.05, posts: [4, 6], kind: 'rift', groves: 3, hills: 3, names: ['Shelf', 'Glacier', 'Fjord', 'Span', 'Drift'] },
+    jungle: { i: '🌴', n: 'Jungle', d: 'Thick cover, short sight', speed: 0.9, sight: 0.75, cover: 0.7, range: 0.9, posts: [5, 6], kind: 'river', groves: 10, hills: 2, names: ['Temple', 'Grove', 'Ferry', 'Ruins', 'Canopy'] },
+    rock:   { i: '⛰️', n: 'Rock', d: 'Narrow passes, high ground', speed: 1, sight: 1, cover: 0.75, range: 1, posts: [5, 6], kind: 'pass', groves: 3, hills: 6, names: ['Pass', 'Peak', 'Quarry', 'Gorge', 'Spire'] },
+    ember:  { i: '🌋', n: 'Ember', d: 'Lava bridges', speed: 1, sight: 1, cover: 0.8, range: 1, posts: [5, 6], kind: 'river', groves: 3, hills: 4, names: ['Vent', 'Forge', 'Caldera', 'Cinder', 'Gate'] },
+  };
+  OC.bio = p => OC.BIO[OC.PLANETS[p].biome];
   OC.layout = function (portrait) {
+    OC.portrait = portrait;
     const U = 12500, V = 5600;
     OC.pos = OC.PLANETS.map(p => portrait ? { x: p.v * V, y: -p.u * U } : { x: p.u * U, y: p.v * V });
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
     for (const p of OC.pos) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
     OC.bounds = { x0, y0, x1, y1, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
   };
-  OC.layout(false);
-
-  OC.hops = OC.PLANETS.map((_, s) => {
-    const d = OC.PLANETS.map(() => 99); d[s] = 0; const q = [s];
-    while (q.length) { const a = q.shift(); for (const b of OC.ADJ[a]) if (d[b] > d[a] + 1) { d[b] = d[a] + 1; q.push(b); } }
-    return d;
-  });
   OC.nextHop = (a, b) => OC.ADJ[a].reduce((best, n) => OC.hops[n][b] < OC.hops[best][b] ? n : best, OC.ADJ[a][0]);
-
-  // Static terrain features per planet
   OC.cellC = i => (i - OC.GN / 2 + 0.5) * OC.CELL;
   OC.cellI = v => Math.floor(v / OC.CELL + OC.GN / 2);
-  OC.terrain = OC.PLANETS.map(p => {
-    const r = OC.rng(p.seed);
-    const rot = (r() - 0.5) * 0.5;
-    // three key spots: west, middle, east
-    const sy = Math.round((r() - 0.5) * 200); const spots = [[-210, sy], [0, (r() < 0.5 ? -1 : 1) * (260 + r() * 80)], [210, sy]].map(([x, y]) => ({ x: Math.round(x), y: Math.round(y) }));
-    const rocks = [], groves = [], hills = [];
-    const clear = (x, y, d) => spots.every(s => OC.dist(x, y, s.x, s.y) > d) && Math.abs(y) > 0;
-    for (let i = 0, n = 0; i < 200 && n < 3; i++) {
-      const x = -150 - r() * 350, y = (r() < 0.5 ? -1 : 1) * (380 + r() * 250), rr = 35 + r() * 25;
-      if (!clear(x, y, 230) || Math.hypot(x, y) > 700) continue;
-      rocks.push({ x, y, r: rr }, { x: -x, y, r: rr }); n++;
+  OC.POST_R = 115;
+
+  // Battlefield generator. Mirrored west/east (or rotated 180°) so neither side gets the better ground.
+  function genTerrain(p) {
+    const r = OC.rng(p.seed * 17 + 3), bio = OC.BIO[p.biome], kind = bio.kind;
+    const n = bio.posts[0] + Math.floor(r() * (bio.posts[1] - bio.posts[0] + 1));
+    const flip = r() < 0.5 ? 1 : -1, spin = r() < 0.5;
+    const mir = (x, y) => [-x, spin ? -y : y];
+    const mid = n - 2, pairs = mid >> 1, odd = mid & 1;
+    const rocks = [], chokes = [], groves = [], hills = [];
+    const rock = (x, y, rr, k) => { rocks.push({ x, y, r: rr, k }); if (Math.abs(x) > 1) { const [a, b] = mir(x, y); rocks.push({ x: a, y: b, r: rr, k }); } };
+    // barrier down the middle with gaps
+    const gaps = [];
+    const barrier = kind === 'rift' || kind === 'river' || kind === 'pass';
+    if (barrier) {
+      const ng = kind === 'pass' ? (odd && p.u !== 0 ? 1 : odd ? 3 : 2) : odd ? 3 : 2;
+      if (ng === 1) gaps.push(0);
+      else if (ng === 2) { const g = 230 + r() * 120; gaps.push(-g, g); }
+      else { const g = 360 + r() * 80; gaps.push(-g, 0, g); }
+      const half = ng === 1 ? 170 : 125, amp = kind === 'pass' ? 0 : 25 + r() * 30, ph = r() * 6;
+      const bx = y => amp * Math.sin(y / 180 + ph);
+      for (let y = -860; y <= 860; y += 40) {
+        if (gaps.some(g => Math.abs(y - g) < half)) continue;
+        rock(bx(y) + 0.001, y, kind === 'pass' ? 62 : 48, kind === 'pass' ? 'rock' : 'water');
+        if (Math.abs(bx(y)) > 1) rocks.pop();
+      }
+      for (const g of gaps) chokes.push({ x: bx(g), y: g, w: half });
     }
-    for (let i = 0; i < 5; i++) { const x = -100 - r() * 500, y = (r() - 0.5) * 1100, rr = 70 + r() * 60; groves.push({ x, y, r: rr }, { x: -x, y, r: rr }); }
-    for (let i = 0; i < 3; i++) { const a = r() * 6.283, d = 200 + r() * 400; hills.push({ x: Math.cos(a) * d, y: Math.sin(a) * d, r: 110 + r() * 60 }); }
-    const belt = r() * 6.283;
-    return { spots, rocks, groves, hills, belt, rot };
-  });
+    const pts = [];
+    const hy = (r() - 0.5) * 160, hx = -250;
+    const ok = (x, y) => Math.hypot(x, y) < 640 && OC.dist(x, y, hx, hy) > 260 && pts.every(q => OC.dist(x, y, q[0], q[1]) > 270);
+    if (barrier) {
+      // posts sit on the crossings, the rest guard the flanks
+      const used = [];
+      if (odd) { const g = gaps.includes(0) ? 0 : gaps[0]; pts.push([0, g]); used.push(g); }
+      let k0 = 0;
+      if (!odd && spin && pairs) { pts.push([0, -gaps[1]], [0, gaps[1]]); k0 = 1; }
+      for (let k = k0; k < pairs; k++) {
+        let best = null;
+        for (let i = 0; i < 300 && !best; i++) {
+          const side = (k % 2 ? -1 : 1) * flip;
+          const x = -110 - r() * 260, y = (i < 200 ? side : -side) * (260 + r() * 330);
+          if (ok(x, y) && rocks.every(q => OC.dist(x, y, q.x, q.y) > q.r + 70)) best = [x, y];
+        }
+        if (best) pts.push(best, mir(best[0], best[1]));
+      }
+    } else {
+      if (odd) pts.push([0, Math.round((r() - 0.5) * 200)]);
+      if (kind === 'lake') { const ly = (odd ? 330 : 0) * flip; if (odd) { rock(0, -ly, 70, 'water'); rock(0, ly, 70, 'water'); } else { rock(0, 0, 110, 'water'); rock(0, -90, 80, 'water'); rock(0, 90, 80, 'water'); } }
+      else { for (let k = 0; k < 3; k++) { const x = -60 - r() * 300, y = (r() - 0.5) * 1100; if (Math.hypot(x, y) < 620 && OC.dist(x, y, hx, hy) > 200 && (Math.abs(x) < 170 || Math.abs(y) > 430)) rock(x, y, 40 + r() * 25, 'rock'); } }
+      for (let k = 0; k < pairs; k++) {
+        let best = null;
+        for (let i = 0; i < 400 && !best; i++) {
+          const side = (k % 2 ? -1 : 1) * flip;
+          const x = -130 - r() * 280, y = (i < 250 ? side : -side) * (150 + r() * 450);
+          if (ok(x, y) && rocks.every(q => OC.dist(x, y, q.x, q.y) > q.r + 70)) best = [x, y];
+        }
+        if (best) pts.push(best, mir(best[0], best[1]));
+      }
+    }
+    // fallback filler if a layout came out short
+    for (const [x, y] of [[-150, 480], [-150, -480], [-380, 450], [-380, -450]]) if (pts.length < 2 && ok(x, y)) pts.push([x, y], mir(x, y));
+    const all = [[hx, hy]].concat(pts, [mir(hx, hy)]);
+    const nm = bio.names.slice().sort(() => r() - 0.5);
+    const spots = all.map(([x, y], i) => {
+      const dir = Math.abs(y) > 200 ? (y < 0 ? 'North' : 'South') : x < -80 ? 'West' : x > 80 ? 'East' : 'Mid';
+      return { x: Math.round(x), y: Math.round(y), n: (dir + ' ' + nm[i % nm.length]).toLowerCase() };
+    });
+    spots.forEach((s, i) => { if (spots.findIndex(q => q.n === s.n) < i) s.n = s.n.replace(/(north|south)/, s.x < 0 ? '$1west' : '$1east'); });
+    const free = (x, y, d) => Math.hypot(x, y) < 700 && spots.every(s => OC.dist(x, y, s.x, s.y) > d) && !(Math.abs(x) > 200 && Math.abs(y) < 420);
+    for (let i = 0, c = 0; i < 200 && c < (kind === 'pass' ? 3 : 1); i++) { const x = -150 - r() * 400, y = (r() < 0.5 ? -1 : 1) * (450 + r() * 200); if (free(x, y, 190)) { rock(x, y, 35 + r() * 20, 'rock'); c++; } }
+    for (let i = 0, c = 0; i < 300 && c < bio.groves; i++) { const x = -80 - r() * 520, y = (r() - 0.5) * 1300, rr = 70 + r() * 60; if (Math.hypot(x, y) > 760 || rocks.some(q => OC.dist(x, y, q.x, q.y) < q.r + 30)) continue; const [a, b] = mir(x, y); groves.push({ x, y, r: rr }, { x: a, y: b, r: rr }); c++; }
+    for (let i = 0; i < bio.hills; i++) { const x = -100 - r() * 450, y = (r() - 0.5) * 1100, rr = 100 + r() * 60; const [a, b] = mir(x, y); hills.push({ x, y, r: rr }, { x: a, y: b, r: rr }); }
+    // drop loose rocks that crowd a post
+    const keep = rocks.filter(q => spots.every(s => OC.dist(s.x, s.y, q.x, q.y) > q.r + 50));
+    const N = OC.GN, block = new Uint8Array(N * N);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const x = OC.cellC(i), y = OC.cellC(j); if (Math.hypot(x, y) > 820 || keep.some(q => OC.dist(x, y, q.x, q.y) < q.r + 8)) block[i * N + j] = 1; }
+    // keep crossings open on the grid
+    for (const c of chokes) for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) if (Math.abs(OC.cellC(i) - c.x) < 150 && Math.abs(OC.cellC(j) - c.y) < 65 && Math.hypot(OC.cellC(i), OC.cellC(j)) < 820) block[i * N + j] = 0;
+    return { spots, rocks: keep, chokes, groves, hills, block, kind, belt: r() * 6.283 };
+  }
+  OC.genTerrain = genTerrain;
+
+  const SYL = [['Ka', 'Ve', 'Or', 'Tal', 'Mi', 'Ze', 'Ith', 'Nor', 'Cal', 'Ser', 'Lu', 'Dra'], ['ra', 'lis', 'dun', 'mos', 'via', 'thea', 'kar', 'nis', 'dor', 'eon']];
+  const BTR = { desert: ['💰', 'Rich ore', 'ore'], jungle: ['🌿', 'Recruits', 'rec'], rock: ['🛡️', 'Fortress', 'fort'], ice: ['⚓', 'Docks', 'dock'], terra: ['🌿', 'Recruits', 'rec'] };
+  // seed 0 = classic map. Random maps keep the same nine roles so both sides start equal.
+  OC.setMap = function (seed) {
+    seed = seed || 0;
+    if (OC.mapSeed === seed && OC.terrain) return;
+    OC.mapSeed = seed;
+    OC.PLANETS = CLASSIC.map(p => Object.assign({}, p)); OC.LANES = CLANES.slice();
+    if (seed) {
+      const r = OC.rng(seed), used = new Set();
+      const name = () => { for (;;) { const n = SYL[0][r() * 12 | 0] + SYL[1][r() * 10 | 0]; if (!used.has(n)) { used.add(n); return n; } } };
+      const bios = ['desert', 'jungle', 'rock', 'ice', 'terra'].sort(() => r() - 0.5);
+      const set = (i, b, u, v) => { const p = OC.PLANETS[i]; p.name = name(); p.seed = 1 + (r() * 99999 | 0); p.u = u; p.v = v; if (b) { p.biome = b; [p.ti, p.tn, p.tr] = BTR[b]; } };
+      const j = a => (r() - 0.5) * a;
+      const u1 = 0.5 + r() * 0.12, v1 = 0.75 + r() * 0.3, v2 = 0.75 + r() * 0.3, v3 = 1.15 + r() * 0.2, c = j(0.3);
+      set(0, null, -1, j(0.5)); set(8, null, 1, j(0.5));
+      set(1, bios[0], -u1, -v1); set(6, bios[0], u1, -v1);
+      set(2, bios[1], -u1 + j(0.08), v2); set(7, bios[1], u1 + j(0.08), v2);
+      set(3, bios[2], 0, c); set(4, bios[3], j(0.1), -v3); set(5, bios[4], j(0.1), v3);
+      const drop = (a, b) => OC.LANES = OC.LANES.filter(l => !(l[0] === a && l[1] === b));
+      const v = r() * 3 | 0;
+      if (v === 1) { drop(1, 3); drop(3, 6); }
+      if (v === 2) { drop(2, 3); drop(3, 7); }
+    }
+    OC.ADJ = OC.PLANETS.map(() => []);
+    for (const [a, b] of OC.LANES) { OC.ADJ[a].push(b); OC.ADJ[b].push(a); }
+    OC.hops = OC.PLANETS.map((_, s) => {
+      const d = OC.PLANETS.map(() => 99); d[s] = 0; const q = [s];
+      while (q.length) { const a = q.shift(); for (const b of OC.ADJ[a]) if (d[b] > d[a] + 1) { d[b] = d[a] + 1; q.push(b); } }
+      return d;
+    });
+    OC.terrain = OC.PLANETS.map(genTerrain);
+    OC.layout(!!OC.portrait);
+  };
+  OC.setMap(0);
 
   OC.B = {
     hq:       { dom: 'g', cost: 0,   size: 3, hp: 1600, time: 1,  range: 260, dps: 6, inc: 0, icon: '🏛️', name: 'HQ' },
@@ -97,9 +198,9 @@ window.OC = window.OC || {};
     harvester:{ dom: 's', cost: 110, r: 70,  hp: 500,  time: 10, inc: 1, icon: '☄️', name: 'Harvester' },
   };
   OC.U = {
-    inf:     { dom: 'g', cost: 50,  hp: 160, time: 8,  speed: 26, range: 190, dps: 3.2, str: 1,   r: 26, from: 'barracks', name: 'Squad' },
-    veh:     { dom: 'g', cost: 100, hp: 320, time: 12, speed: 38, range: 230, dps: 5.5, str: 2,   r: 20, from: 'factory', name: 'Tank' },
-    arty:    { dom: 'g', cost: 120, hp: 140, time: 13, speed: 20, range: 380, dps: 6, str: 2, r: 18, from: 'factory', name: 'Artillery', vsB: 2 },
+    inf:     { dom: 'g', cost: 25,  hp: 80,  time: 4,  speed: 28, range: 150, dps: 1.6, str: 0.5, r: 20, from: 'barracks', name: 'Squad' },
+    veh:     { dom: 'g', cost: 50,  hp: 160, time: 6,  speed: 40, range: 180, dps: 2.75, str: 1,  r: 17, from: 'factory', name: 'Tank' },
+    arty:    { dom: 'g', cost: 60,  hp: 70,  time: 6.5, speed: 22, range: 320, dps: 3, str: 1, r: 16, from: 'factory', name: 'Artillery', vsB: 2 },
     corv:    { dom: 's', cost: 80,  hp: 240, time: 10, speed: 110, range: 520, dps: 5,  str: 1,   r: 34, from: 'shipyard', name: 'Corvette' },
     cruiser: { dom: 's', cost: 180, hp: 600, time: 16, speed: 70,  range: 620, dps: 10, str: 2.5, r: 58, from: 'shipyard', name: 'Cruiser' },
     frig:    { dom: 's', cost: 120, hp: 360, time: 12, speed: 90, range: 560, dps: 7, str: 1.6, r: 44, from: 'shipyard', name: 'Frigate' },

@@ -31,7 +31,8 @@
   }
 
   // ---------- terrain ----------
-  const terr = {};
+  let terr = {}, mip = {};
+  V.reset = () => { terr = {}; mip = {}; for (const k in fronts) delete fronts[k]; V.resize(); };
   function blob(x, cx, cy, r, seed, n) { const q = OC.rng(seed); const ph = [q() * 6, q() * 6, q() * 6]; x.beginPath(); for (let i = 0; i <= 48; i++) { const a = i / 48 * 6.2832; const amp = r > 500 ? 0.35 : 1; const k = 1 + amp * (0.12 * Math.sin(a * 3 + ph[0]) + 0.07 * Math.sin(a * 5 + ph[1]) + 0.04 * Math.sin(a * 9 + ph[2])); const px = cx + Math.cos(a) * r * k, py = cy + Math.sin(a) * r * k; i ? x.lineTo(px, py) : x.moveTo(px, py); } x.closePath(); }
   function terrain(p) {
     if (terr[p]) return terr[p];
@@ -54,11 +55,15 @@
         x.fillStyle = i % 2 ? b.deco : b.deco2; x.beginPath(); x.arc(px, py, s, 0, 7); x.fill(); }
     }
     x.globalAlpha = 1;
-    for (const k of T.rocks) { x.fillStyle = 'rgba(0,0,0,0.3)'; blob(x, k.x + 10, k.y + 12, k.r, k.x | 0); x.fill(); x.fillStyle = b.rock; blob(x, k.x, k.y, k.r, k.x | 0); x.fill(); x.fillStyle = 'rgba(255,255,255,0.18)'; blob(x, k.x - 8, k.y - 8, k.r * 0.55, k.y | 0); x.fill(); }
+    const wet = T.rocks.filter(k => k.k === 'water'), dry = T.rocks.filter(k => k.k !== 'water');
+    const wcol = P.biome === 'ice' ? '#1c3f66' : P.biome === 'ember' ? '#e8562a' : b.sea;
+    for (const [pad, c] of [[10, 'rgba(0,0,0,0.25)'], [0, wcol]]) { x.fillStyle = c; x.beginPath(); for (const k of wet) { x.moveTo(k.x + k.r + pad, k.y); x.arc(k.x, k.y, k.r + pad, 0, 7); } x.fill(); }
+    x.fillStyle = P.biome === 'ember' ? 'rgba(255,200,80,0.5)' : 'rgba(255,255,255,0.12)'; x.beginPath(); for (const k of wet) { x.moveTo(k.x + k.r * 0.5, k.y); x.arc(k.x, k.y, k.r * 0.5, 0, 7); } x.fill();
+    for (const c of T.chokes) { x.fillStyle = T.kind === 'pass' ? 'rgba(255,240,210,0.25)' : '#8a6f52'; x.fillRect(c.x - 95, c.y - 45, 190, 90); x.fillStyle = 'rgba(0,0,0,0.25)'; for (let i = -90; i < 90; i += 22) x.fillRect(c.x + i, c.y - 45, 5, 90); }
+    for (const k of dry) { x.fillStyle = 'rgba(0,0,0,0.3)'; blob(x, k.x + 10, k.y + 12, k.r, k.x | 0); x.fill(); x.fillStyle = b.rock; blob(x, k.x, k.y, k.r, k.x | 0); x.fill(); x.fillStyle = 'rgba(255,255,255,0.18)'; blob(x, k.x - 8, k.y - 8, k.r * 0.55, k.y | 0); x.fill(); }
     x.restore();
     return terr[p] = c;
   }
-  const mip = {};
   function terrFor(p, rp) { if (rp * dpr > 140) return terrain(p); if (!mip[p]) { const c = mk(256); c.getContext('2d').drawImage(terrain(p), 0, 0, 256, 256); mip[p] = c; } return mip[p]; }
   let bgc = null;
   function backdrop() {
@@ -85,9 +90,12 @@
     const portrait = V.H > V.W * 1.1;
     if (portrait !== V.portrait) { const had = V.portrait != null; V.portrait = portrait; OC.layout(portrait); if (had) V.home(true); }
     const b = OC.bounds, pad = 2600;
-    V.zGal = Math.min(V.W / (b.x1 - b.x0 + pad * 2), (V.H - (portrait ? 330 : 220)) / (b.y1 - b.y0 + pad * 2));
-    V.gy = b.cy - (portrait ? 50 : 10) / V.zGal;
-    V.zOrb = V.m / 4700; V.zGnd = V.m / (V.m > 700 ? 1900 : 1600); V.zMax = V.m / 380;
+    V.zGal = Math.min(V.W / (b.x1 - b.x0 + pad * 2), (V.H - (portrait ? 400 : 220)) / (b.y1 - b.y0 + pad * 2));
+    V.gy = b.cy - (portrait ? 30 : 10) / V.zGal;
+    // frame orbit and ground inside the area left free by the HUD
+    const top = portrait ? 120 : 60, bot = portrait ? 130 : 84, free = V.H - top - bot;
+    V.oy = (top - bot) / 2;
+    V.zOrb = Math.min(V.W / 4700, free / 4700); V.zGnd = Math.min(V.W / (V.m > 700 ? 1900 : 1650), free / 1800); V.zMax = V.m / 380;
   };
   V.toS = (x, y) => [(x - V.cam.x) * V.cam.z + V.W / 2, (y - V.cam.y) * V.cam.z + V.H / 2];
   V.toW = (sx, sy) => [(sx - V.W / 2) / V.cam.z + V.cam.x, (sy - V.H / 2) / V.cam.z + V.cam.y];
@@ -95,7 +103,7 @@
   V.layer = function (z) { z = z || V.cam.z; return z < V.zOrb * 0.55 ? 'gal' : z < V.zOrb * 1.7 ? 's' : 'g'; };
   V.home = function (now) { V.fly = null; Object.assign(V.tg, { x: OC.bounds.cx, y: V.gy, z: V.zGal }); if (now) Object.assign(V.cam, V.tg); else startFly(); };
   function startFly() { V.fly = { x: V.cam.x, y: V.cam.y, z: V.cam.z, t: 0 }; const d = Math.hypot(V.tg.x - V.cam.x, V.tg.y - V.cam.y); V.fly.T = clamp(0.7 + Math.abs(Math.log(V.tg.z / V.cam.z)) * 0.25 + d / 30000, 0.7, 1.8); V.fly.dip = d > 4000 ? Math.max(0, Math.log(Math.min(V.cam.z, V.tg.z) / (V.m / d))) : 0; }
-  V.go = function (p, layer, lx, ly) { const P = OC.pos[p]; V.focus = p; V.tg.x = P.x + (lx || 0); V.tg.y = P.y + (ly || 0); V.tg.z = layer === 'g' ? V.zGnd : layer === 'c' ? V.zGnd * 1.8 : V.zOrb; startFly(); };
+  V.go = function (p, layer, lx, ly) { const P = OC.pos[p]; V.focus = p; V.tg.x = P.x + (lx || 0); V.tg.z = layer === 'g' ? V.zGnd : layer === 'c' ? V.zGnd * 1.8 : V.zOrb; V.tg.y = P.y + (ly || 0) - V.oy / V.tg.z; startFly(); };
   // how far the view center may stray from the focused planet at zoom z
   function slack(z) { const k = smooth(Math.log(V.zGal * 1.2), Math.log(V.zOrb * 0.9), Math.log(z)); const inner = lerp(1100, 750, smooth(V.zOrb, V.zGnd, z)); return lerp(30000, inner, k * k * (3 - 2 * k)) ; }
   function constrain() {
@@ -151,8 +159,26 @@
     rr(x - w / 2, y - h / 2, w, h, 9); g.fillStyle = DK[s]; g.fill(); g.lineWidth = 1.5; g.strokeStyle = COL[s]; g.stroke();
     g.fillStyle = COL[s];
     if (shape === 'g') g.fillRect(x - 12, y - 4, 8, 8); else if (shape === 'v') { circ(x - 8, y, 4.5); g.fill(); } else { g.beginPath(); g.moveTo(x - 3, y); g.lineTo(x - 12, y - 5); g.lineTo(x - 12, y + 5); g.fill(); }
-    g.font = '700 11px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(n, x + 6, y + 0.5);
+    g.font = '700 ' + (String(n).length > 2 ? 9.5 : 11) + 'px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(n, x + 6, y + 0.5);
     g.globalAlpha = 1;
+  }
+
+  // enemy badge text from the field picture
+  function foeTag(p, d) { const k = S.known(0, p, d, 2); if (k.unk) return null; if (!k.n) return null; return { k, s: (k.live ? '' : '~') + k.n, a: k.live ? 1 : 0.35 + 0.4 * k.sure }; }
+  function pair(p, d, sx, y, a) {
+    let n0 = 0; for (const u of S.cache()[d][p]) if (!u.s) n0++;
+    const f = foeTag(p, d); if (!n0 && !f) return 0;
+    const both = n0 && f;
+    if (n0) badge(sx - (both ? 18 : 0), y, 0, d, n0, a);
+    if (f) badge(sx + (both ? 18 : 0), y, 1, d, f.s, a * f.a);
+    return 1;
+  }
+  function ghosts(p, d, X, Y, z) {
+    const f = S.G.fog[0][p][d]; if (f.v || !f.gh) return;
+    const k = S.known(0, p, d, 2), a0 = g.globalAlpha; g.globalAlpha = a0 * (0.15 + 0.4 * k.sure); g.strokeStyle = COL[1]; g.lineWidth = 1.5; g.beginPath();
+    const r = Math.max(3, (d === 'g' ? 18 : 45) * z);
+    for (const [x, y] of f.gh) { g.moveTo(X(x) + r, Y(y)); g.arc(X(x), Y(y), r, 0, 6.283); }
+    g.stroke(); g.globalAlpha = a0;
   }
 
   // ---------- main draw ----------
@@ -246,7 +272,7 @@
         g.globalAlpha = sh * 0.45; const off = ((V.time * 3 + p * 50) % 256);
         g.drawImage(clouds, off, 0, 256, 256, sx - rp, sy - rp, rp * 2, rp * 2);
         // live ground fighting glints on the globe
-        if (det > 0.05) { g.globalAlpha = sh * det; for (const u of C.g[p]) { g.fillStyle = COL[u.s]; const s = Math.max(1.6, 40 * z); g.fillRect(X(u.x) - s / 2, Y(u.y) - s / 2, s, s); } }
+        if (det > 0.05) { g.globalAlpha = sh * det; for (const u of C.g[p]) { if (!S.sees(p, 'g', u)) continue; g.fillStyle = COL[u.s]; const s = Math.max(1.6, 40 * z); g.fillRect(X(u.x) - s / 2, Y(u.y) - s / 2, s, s); } }
         g.restore();
         g.globalAlpha = sh; g.drawImage(shade, sx - rp, sy - rp, rp * 2, rp * 2); g.globalAlpha = 1;
       }
@@ -257,14 +283,14 @@
       g.globalAlpha = det * (1 - gnd);
       for (const b of C.b[p]) if (B[b.t].dom === 's') drawStation(b, X(b.x), Y(b.y), z);
       drawOrders(p, 's', X, Y, z);
-      for (const u of C.s[p]) drawShip(u, X(ix(u)), Y(iy(u)), z);
+      ghosts(p, 's', X, Y, z);
+      for (const u of C.s[p]) if (S.sees(p, 's', u)) drawShip(u, X(ix(u)), Y(iy(u)), z);
       drawFx(p, 's', X, Y, z);
       drawCaps(p, 's', X, Y, z);
       g.globalAlpha = 1;
       if (gnd < 0.9) { // ground summary on the globe
-        const n = [0, 0]; for (const u of C.g[p]) n[u.s]++;
-        if (n[0]) badge(sx - (n[1] ? 19 : 0), sy + rp * 0.15, 0, 'g', n[0], det * (1 - gnd));
-        if (n[1]) badge(sx + (n[0] ? 19 : 0), sy + rp * 0.15, 1, 'g', n[1], det * (1 - gnd));
+        pair(p, 'g', sx, sy + rp * 0.15, det * (1 - gnd));
+        fogNote(p, 'g', sx, sy + rp * 0.15 + 22, det * (1 - gnd));
         g.globalAlpha = det * (1 - gnd); text(P.name, sx, sy - rp * 0.35, 14); g.globalAlpha = 1;
       }
     }
@@ -288,25 +314,34 @@
       g.globalCompositeOperation = 'source-over'; g.globalAlpha = a;
     }
     // ownership ring in thirds = key spots
-    pl.spots.forEach((q, i) => { g.strokeStyle = col(q.own); g.lineWidth = 3.5; g.beginPath(); const st = [2.2, 4.3, 0.1][i] - 0.0; const s0 = [Math.PI * 0.72, -Math.PI * 0.5 - 0.95, -0.85][i]; g.arc(sx, sy, ring, s0, s0 + 1.85); g.stroke(); });
+    const seg = 6.2832 / pl.spots.length;
+    pl.spots.forEach((q, i) => { g.strokeStyle = col(q.own); g.lineWidth = 3.5; g.beginPath(); const s0 = Math.PI - seg / 2 + i * seg; g.arc(sx, sy, ring, s0 + 0.1, s0 + seg - 0.1); g.stroke(); });
     if (V.sel && V.sel.p === p) { g.strokeStyle = '#ffd166'; g.lineWidth = 2; circ(sx, sy, ring + 6); g.stroke(); }
     text((OC.PLANETS[p].tr === 'cap' ? '👑 ' : '') + OC.PLANETS[p].name, sx, sy - ring - 11, 12, pl.own < 0 ? '#d5dbe6' : LT[pl.own]);
-    const n = { g: [0, 0], s: [0, 0] }; for (const d of ['g', 's']) for (const u of C[d][p]) n[d][u.s]++;
     let y = sy + ring + 12;
-    for (const d of ['g', 's']) { if (!n[d][0] && !n[d][1]) continue; const both = n[d][0] && n[d][1]; if (n[d][0]) badge(sx - (both ? 18 : 0), y, 0, d, n[d][0], a); if (n[d][1]) badge(sx + (both ? 18 : 0), y, 1, d, n[d][1], a); y += 20; }
+    for (const d of ['g', 's']) if (pair(p, d, sx, y, a)) y += 20;
+    fogNote(p, 'g', sx, y - 2, a);
     g.globalAlpha = a;
     const ts = G.tasks.filter(t => t.s === 0 && t.p === p);
     ts.forEach((t, i) => emoji(OC.TASK_I[t.k], sx + ring + 10, sy - 8 + i * 16, 13));
     if (ts.some(t => t.prio > 1)) emoji('⭐', sx + ring + 24, sy - 8, 10);
     if (contested) emoji('💥', sx - ring - 10, sy - 4, 13);
     if (pl.intel && pl.intel[0] > G.t) emoji('🎯', sx - ring - 10, sy + 12, 12);
+    if (S.probing(p)) emoji('👁️', sx - ring - 10, sy + 12, 12);
     g.globalAlpha = 1;
   }
 
+  function fogNote(p, d, x, y, a) {
+    const k = S.known(0, p, d, 2); if (k.live) return;
+    if (!k.unk && !k.n && !S.known(0, p, 's', 2).n && S.G.planets[p].own !== 1) return;
+    if (!k.unk && k.age < 10) return;
+    g.globalAlpha = a * 0.9;
+    text(k.unk ? '?' : '⏱' + S.age(k.age), x, y, k.unk ? 15 : 10.5, '#ffb3b3'); g.globalAlpha = 1;
+  }
   function drawTransit(z) {
     const C = S.cache();
     for (const o of S.G.offs) {
-      if (!o.tr || !C.grp[o.id]) continue;
+      if (!o.tr || !C.grp[o.id] || !S.seesMove(o)) continue;
       const A = OC.pos[o.tr.from], Bp = OC.pos[o.tr.to];
       const L = Math.hypot(Bp.x - A.x, Bp.y - A.y), ux = (Bp.x - A.x) / L, uy = (Bp.y - A.y) / L;
       const k = lerp(2000, L - 2000, o.tr.k), off = (o.d === 'g' ? 250 : -250);
@@ -336,40 +371,83 @@
     }
     g.globalAlpha = A;
     for (const q of pl.spots) {
-      const x = X(q.x), y = Y(q.y), r = 150 * z;
+      const x = X(q.x), y = Y(q.y), r = OC.POST_R * z;
       g.fillStyle = col(q.own) + '22'; circ(x, y, r); g.fill();
       g.strokeStyle = col(q.own); g.lineWidth = 1.5; g.setLineDash([6, 6]); g.stroke(); g.setLineDash([]);
       if (Math.abs(q.c) > 0.02) { g.strokeStyle = COL[q.c > 0 ? 0 : 1]; g.lineWidth = 4; g.beginPath(); g.arc(x, y, r, -1.5708, -1.5708 + 6.283 * Math.abs(q.c)); g.stroke(); }
-      emoji('🚩', x, y, clamp(40 * z, 12, 22));
+      emoji('🚩', x, y, clamp(36 * z, 11, 20));
+      if (z > V.zGnd * 1.4) text(q.n, x, y - r - 9, 11, '#e8eefc');
     }
     drawFront(p, X, Y, z);
     for (const b of C.b[p]) if (B[b.t].dom === 'g' && b.t !== 'road') drawBld(b, X(b.x), Y(b.y), z, A);
     g.globalAlpha = A;
     drawOrders(p, 'g', X, Y, z);
-    const indiv = smooth(V.zGnd * 0.75, V.zGnd * 1.25, z);
-    for (const u of C.g[p]) drawUnit(u, X(ix(u)), Y(iy(u)), z, indiv);
+    ghosts(p, 'g', X, Y, z);
+    const near = smooth(V.zGnd * 0.55, V.zGnd * 0.85, z);
+    if (near < 1) { g.globalAlpha = A * (1 - near); drawBlobs(p, X, Y, z); }
+    if (near > 0) { g.globalAlpha = A * near; drawArmy(p, X, Y, z, z > V.zGnd * 1.2); }
+    g.globalAlpha = A;
     for (const b of C.b[p]) if (b.t === 'shield' && b.pr >= 1) { const r = B.shield.dome * z; g.fillStyle = COL[b.s] + '18'; circ(X(b.x), Y(b.y), r); g.fill(); g.strokeStyle = LT[b.s] + '88'; g.lineWidth = 1.5; g.stroke(); }
     drawFx(p, 'g', X, Y, z);
     drawCaps(p, 'g', X, Y, z);
   }
 
   const fronts = {};
+  // Front line from posts and troops in each band; eases toward its new place so it visibly moves.
   function drawFront(p, X, Y, z) {
-    const L = S.cache().g[p], A = L.filter(u => !u.s), Bs = L.filter(u => u.s);
-    if (A.length < 2 || Bs.length < 2) { delete fronts[p]; return; }
-    const ca = S.center(A), cb = S.center(Bs); if (Math.hypot(ca.x - cb.x, ca.y - cb.y) > 700) return;
-    // front line: midpoint between the closest opposing units in each band
-    const pts = [];
-    for (let y = -500; y <= 500; y += 125) {
-      let wa = 0, xa = 0, wb = 0, xb = 0;
-      for (const u of A) { const w = Math.exp(-((u.y - y) ** 2) / 40000); wa += w; xa += w * u.x; }
-      for (const u of Bs) { const w = Math.exp(-((u.y - y) ** 2) / 40000); wb += w; xb += w * u.x; }
-      pts.push(((wa > 0.01 ? xa / wa : ca.x) + (wb > 0.01 ? xb / wb : cb.x)) / 2);
+    const pl = S.G.planets[p], L = S.cache().g[p].filter(u => S.sees(p, 'g', u));
+    const A = [], Bs = [];
+    for (const q of pl.spots) if (q.own >= 0) (q.own ? Bs : A).push({ x: q.x, y: q.y, w: 2 });
+    if (!A.length || !Bs.length) { delete fronts[p]; return; }
+    for (const u of L) (u.s ? Bs : A).push({ x: u.x, y: u.y, w: 0.6 });
+    const ca = S.center(A), cb = S.center(Bs), pts = [];
+    const edge = (arr, y, sg, def) => { let sw = 0, sx = 0; for (const u of arr) { const w = u.w * Math.exp(-((u.y - y) ** 2) / 60000); sw += w; sx += w * u.x; } return sw > 0.05 ? sx / sw : def; };
+    for (let y = -640; y <= 640; y += 80) pts.push((edge(A, y, 1, ca.x) + edge(Bs, y, -1, cb.x)) / 2);
+    const f = fronts[p] = fronts[p] ? fronts[p].map((v, i) => lerp(v, pts[i], 0.03)) : pts;
+    g.save(); circ(X(0), Y(0), 840 * z); g.clip();
+    const path = () => { g.moveTo(X(f[0]), Y(-900)); f.forEach((x, i) => g.lineTo(X(x), Y(-640 + i * 80))); g.lineTo(X(f[f.length - 1]), Y(900)); };
+    const west = ca.x < cb.x ? 0 : 1;
+    for (const [sd, c] of [[-1, west], [1, 1 - west]]) { g.beginPath(); path(); g.lineTo(X(sd * 1000), Y(900)); g.lineTo(X(sd * 1000), Y(-900)); g.closePath(); g.fillStyle = COL[c] + '16'; g.fill(); }
+    g.beginPath(); path();
+    g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,190,80,0.2)'; g.lineWidth = 30 * z + 4; g.stroke();
+    g.strokeStyle = 'rgba(255,200,90,0.7)'; g.lineWidth = 2; g.setLineDash([8, 8]); g.stroke(); g.setLineDash([]);
+    g.restore();
+  }
+  // zoomed out: one blob per captain
+  function drawBlobs(p, X, Y, z) {
+    const C = S.cache(), grp = {};
+    for (const u of C.g[p]) if (S.sees(p, 'g', u)) (grp[u.o] = grp[u.o] || []).push(u);
+    for (const k in grp) { const us = grp[k], c = S.center(us), r = 4 + Math.sqrt(us.length) * 2.5; g.fillStyle = COL[us[0].s]; circ(X(c.x), Y(c.y), r); g.fill(); g.strokeStyle = LT[us[0].s]; g.lineWidth = 1; g.stroke(); }
+  }
+  // zoomed in: every squad is a loose crowd of dots, batched per side
+  const FORM = []; for (let i = 0; i < 10; i++) { const a = i * 2.4, r = Math.sqrt((i + 0.5) / 10); FORM.push([Math.cos(a) * r * 0.8, Math.sin(a) * r * 1.25]); }
+  function drawArmy(p, X, Y, z, close) {
+    const L = S.cache().g[p], T = S.G.t, sz = Math.max(2.2, 7 * z), sp = Math.max(9, 24 * z);
+    for (const s of [0, 1]) {
+      const dots = [];
+      for (const u of L) {
+        if (u.s !== s || !S.sees(p, 'g', u)) continue;
+        const x = X(ix(u)), y = Y(iy(u));
+        if (x < -40 || y < -40 || x > V.W + 40 || y > V.H + 40) continue;
+        if (u.t !== 'inf') { drawUnit(u, x, y, z); continue; }
+        const n = Math.max(1, Math.ceil(clamp(u.hp / U.inf.hp, 0, 1) * 10)), ca = Math.cos(u.a), sa = Math.sin(u.a);
+        const live = (u.shot && T - u.shot < 2) || (u.px != null && (u.px !== u.x || u.py !== u.y));
+        const hit = u.hit && T - u.hit < 0.12;
+        for (let i = 0; i < n; i++) {
+          const j = live ? Math.sin(V.time * 5 + i * 1.7 + u.id) * 0.12 : 0;
+          const lx = (FORM[i][0] + j) * sp, ly = (FORM[i][1] - j) * sp;
+          const px = x + lx * ca - ly * sa, py = y + lx * sa + ly * ca;
+          if (hit && i % 3 === 0) { g.fillStyle = '#fff'; g.fillRect(px - sz / 2, py - sz / 2, sz, sz); } else dots.push(px, py);
+        }
+        if (V.selO && (u.o === V.selO || S.off(u.o).up === V.selO)) { g.strokeStyle = '#ffd166'; g.lineWidth = 1.2; circ(x, y, sp * 1.3); g.stroke(); }
+      }
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); const o = Math.max(0.8, sz * 0.3);
+      for (let i = 0; i < dots.length; i += 2) g.rect(dots[i] - sz / 2 + o * 0.5, dots[i + 1] - sz / 2 + o * 0.5, sz + o, sz + o);
+      g.fill();
+      g.fillStyle = COL[s]; g.beginPath();
+      for (let i = 0; i < dots.length; i += 2) g.rect(dots[i] - sz / 2, dots[i + 1] - sz / 2, sz, sz);
+      g.fill();
     }
-    const f = fronts[p] = fronts[p] ? fronts[p].map((v, i) => lerp(v, pts[i], 0.05)) : pts;
-    g.beginPath(); f.forEach((x, i) => i ? g.lineTo(X(x), Y(-500 + i * 125)) : g.moveTo(X(x), Y(-500)));
-    g.lineJoin = 'round'; g.strokeStyle = 'rgba(255,190,80,0.18)'; g.lineWidth = 30 * z + 4; g.stroke();
-    g.strokeStyle = 'rgba(255,200,90,0.55)'; g.lineWidth = 2; g.setLineDash([8, 8]); g.stroke(); g.setLineDash([]);
   }
   function drawBld(b, x, y, z, A) {
     const D = B[b.t], s = D.size * OC.CELL * z, h = s / 2 - Math.max(0.5, 4 * z);
@@ -413,12 +491,12 @@
         if (sz > 5) { g.strokeStyle = DK[u.s]; g.lineWidth = 1; g.strokeRect(px - sz / 2, py - sz / 2, sz, sz); }
       }
     } else if (u.t === 'arty') {
-      const r = Math.max(4.5, 17 * z);
+      const r = Math.max(3.5, 14 * z);
       g.save(); g.translate(x, y); g.rotate(u.a); g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.moveTo(0, -r); g.lineTo(r, 0); g.lineTo(0, r); g.lineTo(-r, 0); g.closePath();
       g.fillStyle = hit ? '#fff' : c; g.globalAlpha *= 0.5 + 0.5 * f; g.fill(); g.strokeStyle = LT[u.s]; g.lineWidth = 1.2; g.stroke();
       g.strokeStyle = '#111'; g.lineWidth = Math.max(1.5, r * 0.28); g.beginPath(); g.moveTo(0, 0); g.lineTo(r * 2, 0); g.stroke(); g.restore();
     } else {
-      const r = Math.max(4, 17 * z);
+      const r = Math.max(3.2, 14 * z);
       g.fillStyle = 'rgba(0,0,0,0.35)'; circ(x + r * 0.25, y + r * 0.3, r); g.fill();
       g.fillStyle = DK[u.s]; circ(x, y, r); g.fill();
       g.fillStyle = hit ? '#fff' : c; circ(x, y, r * (0.35 + 0.65 * Math.sqrt(f))); g.fill();
@@ -479,19 +557,20 @@
   function drawCaps(p, d, X, Y, z) {
     const placed = [], C = S.cache(), far = d === 'g' ? z < V.zGnd * 1.3 : z < V.zOrb * 1.4;
     for (const o of S.G.offs) {
-      if (o.l !== 2 || o.d !== d || o.p !== p || o.tr) continue; const us = C.grp[o.id]; if (!us) continue;
-      const c = S.center(us), x = X(c.x); let y = Y(c.y) + (o.s ? 1 : -1) * (d === 'g' ? Math.max(22, 60 * z) : Math.max(24, 200 * z));
+      if (o.l !== 2 || o.d !== d || o.p !== p || o.tr) continue; let us = C.grp[o.id]; if (!us) continue;
+      if (o.s) { us = us.filter(u => S.sees(p, d, u)); if (!us.length) continue; }
+      const c = S.center(us), x = X(c.x); let y = Y(c.y) + (o.s ? 1 : -1) * (d === 'g' ? Math.max(30, 110 * z) : Math.max(24, 200 * z));
       for (let k = 0; k < 4 && placed.some(q => Math.abs(q[0] - x) < 56 && Math.abs(q[1] - y) < 20); k++) y += o.s ? 20 : -20;
       placed.push([x, y]);
       const a = g.globalAlpha;
       if (o.s === 0) {
-        const lab = (o.fall ? '↩ ' : '') + o.n; g.font = '700 11px system-ui'; const w = g.measureText(lab).width + (far ? 26 : 12);
-        rr(x - w / 2, y - 9, w, 18, 9); g.fillStyle = 'rgba(10,30,60,0.85)'; g.fill(); g.strokeStyle = V.selO === o.id || V.selO === o.up ? '#ffd166' : COL[0]; g.lineWidth = 1.2; g.stroke();
-        g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(far ? lab + ' ' + us.length : lab, x, y + 0.5);
+        const lab = (o.fall ? '↩ ' : '') + o.n + (far ? ' · ' + us.length : ''); g.font = '700 10px system-ui'; const w = g.measureText(lab).width + 10;
+        rr(x - w / 2, y - 8, w, 16, 8); g.fillStyle = 'rgba(10,30,60,0.7)'; g.fill(); g.strokeStyle = V.selO === o.id || V.selO === o.up ? '#ffd166' : COL[0]; g.lineWidth = 1.2; g.stroke();
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, x, y + 0.5);
         V.tags.push({ x, y, w, o: o.id });
-        const up = S.off(o.up), bub = o.bub && S.G.t - o.bub.t < 4 ? o.bub : up.bub && S.G.t - up.bub.t < 4 && S.kids(up)[0] === o ? up.bub : null;
+        const up = S.off(o.up), bub = o.bub && S.G.t - o.bub.t < 4 ? o.bub : up.bub && S.G.t - up.bub.t < 6 && S.kids(up).find(k => C.grp[k.id] && k.p === p) === o ? up.bub : null;
         if (bub) emoji(bub.icon, x, y - 20, 16);
-      } else if (far) { badge(x, y, 1, d, us.length, a); g.globalAlpha = a; }
+      } else if (far) { badge(x, y, 1, d, us.length, a * 0.75); g.globalAlpha = a; }
     }
   }
 
@@ -528,7 +607,8 @@
     g.globalCompositeOperation = 'lighter';
     for (const f of S.fx) {
       if (f.p !== p || (f.d || 'g') !== d) continue; const k = f.t / f.T;
-      if (f.k === 'shot') { const a = Math.max(0, k - 0.35), b = Math.min(1, k * 1.3); g.strokeStyle = f.s ? '#ff8a7a' : '#8fd4ff'; g.lineWidth = f.big ? 2.5 : 1.4; g.beginPath(); g.moveTo(X(lerp(f.x, f.x2, a)), Y(lerp(f.y, f.y2, a))); g.lineTo(X(lerp(f.x, f.x2, b)), Y(lerp(f.y, f.y2, b))); g.stroke(); if (k < 0.3) blit('#ffe0a0', X(f.x), Y(f.y), 5, 0.8); }
+      if (f.k === 'shot') { const a = Math.max(0, k - 0.35), b = Math.min(1, k * 1.3);
+        if (!f.big && d === 'g') { const o = 10; g.strokeStyle = f.s ? '#ff8a7a' : '#8fd4ff'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(lerp(f.x, f.x2, a * 0.8) + o), Y(lerp(f.y, f.y2, a * 0.8) + o)); g.lineTo(X(lerp(f.x, f.x2, b * 0.8) + o), Y(lerp(f.y, f.y2, b * 0.8) + o)); g.stroke(); } g.strokeStyle = f.s ? '#ff8a7a' : '#8fd4ff'; g.lineWidth = f.big ? 2.5 : 1.4; g.beginPath(); g.moveTo(X(lerp(f.x, f.x2, a)), Y(lerp(f.y, f.y2, a))); g.lineTo(X(lerp(f.x, f.x2, b)), Y(lerp(f.y, f.y2, b))); g.stroke(); if (k < 0.3) blit('#ffe0a0', X(f.x), Y(f.y), 5, 0.8); }
       else if (f.k === 'boom') blit('#ff9a40', X(f.x), Y(f.y), Math.max(10, f.r * z * (1 + k)), 1 - k);
       else if (f.k === 'bomb') { g.strokeStyle = 'rgba(180,220,255,' + (1 - k) + ')'; g.lineWidth = 6 * (1 - k) + 1; g.beginPath(); g.moveTo(X(f.x) + 60, Y(f.y) - 400); g.lineTo(X(f.x), Y(f.y)); g.stroke(); blit('#ffb347', X(f.x), Y(f.y), 120 * z * (0.6 + k), 1 - k); }
       else if (f.k === 'drop') { g.strokeStyle = COL[f.s]; g.lineWidth = 2; circ(X(f.x), Y(f.y), 60 * z * (1.5 - k)); g.stroke(); }

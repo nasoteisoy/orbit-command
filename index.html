@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Orbit Command</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%233fa9ff'/></svg>">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head><body>
 <canvas id="cv"></canvas>
 <div id="hud" hidden>
@@ -16,14 +16,15 @@
     <button id="bMenu" title="Menu">☰</button>
   </div>
   <div id="masters"></div>
-  <div id="feed"></div>
-  <div id="nav">
+  <div id="side"><div id="cards"></div><div id="feed"></div></div>
+  <div id="flash" hidden></div>
+  <div id="nav"><div id="navx">
     <button id="bIn" title="Zoom in">＋</button>
     <button id="bOut" title="Zoom out">－</button>
     <button id="bGal" title="Galaxy">🌌</button>
     <button id="bOrb" title="Orbit">🛰️</button>
     <button id="bGnd" title="Ground">🌍</button>
-    <button id="bHot" title="Next battle">🔥</button>
+    </div><button id="bNav" title="Views">🧭</button><button id="bHot" title="Next battle">🔥</button>
   </div>
   <div id="where"></div>
   <div id="toast"></div><div id="hint" hidden></div>
@@ -40,12 +41,14 @@
     <li><span>⚔️</span>Tap a target, give an order</li>
     <li><span>🎖️</span>Your officers do the rest</li>
     <li><span>🏗️</span>Build bases on land and in orbit</li>
-    <li><span>🏆</span>Take Pyra, the red homeworld</li>
+    <li><span>👁️</span>Scout to see through the fog</li>
+    <li><span>🏆</span>Take the red homeworld</li>
   </ul>
   <button id="bCont" class="big pri" hidden>▶️ Continue</button>
   <div class="row" id="diff"><button data-d="0">🟢 Easy</button><button data-d="1" class="on">🟡 Normal</button><button data-d="2">🔴 Hard</button></div>
+  <div class="row" id="mapc"><button data-m="0" class="on">🗺️ Classic</button><button data-m="1">🎲 Random</button></div>
   <button id="bNew" class="big">🚀 Solo</button>
 </div></div>
 <div id="end" hidden><div class="card"><div id="endI"></div><h1 id="endT"></h1><p id="endS"></p><button id="bAgain" class="big pri">🔁 Again</button></div></div>
-<script src="js/world.js?v=5"></script><script src="js/brain.js"></script><script src="js/audio.js"></script><script src="js/sim.js"></script><script src="js/render.js"></script><script src="js/ui.js"></script>
+<script src="js/world.js?v=6"></script><script src="js/brain.js?v=6"></script><script src="js/audio.js?v=6"></script><script src="js/sim.js?v=6"></script><script src="js/render.js?v=6"></script><script src="js/ui.js?v=6"></script>
 </body></html>
