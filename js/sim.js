@@ -1294,8 +1294,25 @@
   // a capital can only fall once the attacker controls 5 worlds
   S.need = () => G.t > 1200 ? 5 : 6;
   S.exposed = p => { const a = p === 0 ? 1 : 0; return G.planets.filter(q => q.own === a).length >= S.need(); };
-  // sudden death after 25 minutes: whoever leads by 3 worlds wins
-  function suddenDeath() { if (G.t < 1500 || G.over >= 0) return; const L = lead(0); if (L >= 3) G.over = 0; else if (L <= -3) G.over = 1; }
+  // sudden death after 25 minutes: whoever leads by 3 worlds wins; smaller leads decide later matches
+  function suddenDeath() {
+    if (G.t < 1500 || G.over >= 0) return;
+    const L = lead(0);
+    const need = G.t >= 1860 ? 1 : G.t >= 1680 ? 2 : 3;
+    if (L >= need) { G.over = 0; return; }
+    if (L <= -need) { G.over = 1; return; }
+    // After 34 minutes of stalemate, decide by captured posts, then army strength, then kills.
+    if (G.t >= 2040) {
+      const score = [0, 1].map(s => [
+        G.planets.reduce((a, pl) => a + pl.spots.filter(q => q.own === s).length, 0),
+        G.units.reduce((a, u) => a + (u.s === s && u.hp > 0 ? ustr(u) : 0), 0),
+        G.stats.kills[s]
+      ]);
+      for (let i = 0; i < score[0].length; i++) {
+        if (score[0][i] !== score[1][i]) { G.over = score[0][i] > score[1][i] ? 0 : 1; return; }
+      }
+    }
+  }
   S.canBomb = (p, s) => S.orbitCtl(p) === s && C.str[p].s[s] > 1;
   function capture(p, s) {
     const pl = G.planets[p]; const was = pl.own; pl.own = s; pl.flip = 0; pl.bombOn = -1; pl.milN = 0; supply();
