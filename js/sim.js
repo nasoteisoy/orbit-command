@@ -2,7 +2,7 @@
   const { B, U, dist, clamp } = OC;
   const S = OC.Sim = {};
   let G; // state
-  S.TUNE = { cmd: 1.3, idle: 0.97, wb: 0.12, up: 0.05, edge: 0.07, inc: [0.68, 0.82, 0.91], dmg: [0.85, 0.93, 0.96] };
+  S.TUNE = { cmd: 1.3, idle: 0.97, wb: 0.12, up: 0.05, edge: 0.07, inc: [0.68, 0.79, 0.89], dmg: [0.85, 0.91, 0.95] };
   const fx = S.fx = [];
   S.events = [];
   const rnd = Math.random;
