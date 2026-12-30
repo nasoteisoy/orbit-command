@@ -90,7 +90,7 @@
     const portrait = V.H > V.W * 1.1;
     if (portrait !== V.portrait) { const had = V.portrait != null; V.portrait = portrait; OC.layout(portrait); if (had) V.home(true); }
     const b = OC.bounds, pad = 2600;
-    V.zGal = Math.min(V.W / (b.x1 - b.x0 + pad * 2), (V.H - (portrait ? 400 : 220)) / (b.y1 - b.y0 + pad * 2));
+    V.zGal = Math.min(V.W / (b.x1 - b.x0 + pad * 2), (V.H - (portrait ? 330 : 200)) / (b.y1 - b.y0 + pad * 2));
     V.gy = b.cy - (portrait ? 30 : 10) / V.zGal;
     // frame orbit and ground inside the area left free by the HUD
     const top = portrait ? 120 : 60, bot = portrait ? 130 : 84, free = V.H - top - bot;
