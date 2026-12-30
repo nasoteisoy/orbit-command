@@ -354,7 +354,15 @@
       if (o.plan && o.plan.alts.length && r.n) h += '<div class="sec">⚖️ Plan chosen</div>' + o.plan.alts.map((a, i) => '<div class="alt ' + (i ? '' : 'w') + '"><span>' + (i ? '' : '✓ ') + a.split.filter(q => q.n).map(q => q.n + '× ' + OC.TASK_I[q.k] + ' ' + q.label).join(' · ') + '</span><b>' + Math.round(a.score * 100) + '</b></div>').join('');
       if (o.log && o.log.length) h += '<div class="sec">Recent</div>' + o.log.slice().reverse().slice(0, 4).map(e => '<div class="alt"><span>' + e.icon + ' ' + e.text + '</span><span>' + clock(e.t) + '</span></div>').join('');
     }
-    if (h !== panelHTML) { panelHTML = h; $('panel').innerHTML = h; }
+    if (h !== panelHTML) {
+      panelHTML = h;
+      const box = $('panel'), tmp = document.createElement('div'); tmp.innerHTML = h;
+      const cur = [...box.children], nxt = [...tmp.children];
+      const key = e => e.tagName + '|' + (e.dataset.o || '') + '|' + (e.dataset.a || '') + '|' + (e.className || '');
+      if (cur.length === nxt.length && cur.length && cur.every((c, i) => key(c) === key(nxt[i]))) {
+        cur.forEach((c, i) => { if (c.id && !nxt[i].id) nxt[i].id = c.id; if (c.innerHTML !== nxt[i].innerHTML) c.innerHTML = nxt[i].innerHTML; });
+      } else box.innerHTML = h;
+    }
   }
   function node(o) {
     const r = o.rep; if (!r || (o.l === 2 && !r.n)) return ''; const t = o.tasks[0];
