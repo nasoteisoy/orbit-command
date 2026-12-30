@@ -277,7 +277,7 @@
     if (!cnt(o)) { const w = S.strength(gen) ? S.where(gen) : p; o.p = w; o.dest = w; o.tr = null; o.wait = 0; o.fall = 0; o.emb = 0; o.tasks = []; if (!S.strength(gen)) gen.tasks = []; }
     const to = o.dest == null ? o.p : o.dest;
     if (o.p === p && !o.tr && to === p) return join(t, o, x, y);
-    G.reinf.push({ t, s, o: o.id, at: G.t + 6 + 10 * OC.hops[p][to] });
+    G.reinf.push({ t, s, o: o.id, from: p, t0: G.t, at: G.t + 6 + 10 * OC.hops[p][to] });
     if (s === 0) S.say(gen, '➕', 'reinforcements en route to ' + PN(to), to, d);
     return null;
   }
@@ -304,7 +304,7 @@
       // no room here: ferry the reinforcement to the front that needs it most
       const tgt = caps.slice().sort((a, b) => need(b) - need(a))[0];
       const tp = tgt.dest == null ? tgt.p : tgt.dest;
-      G.reinf.push({ t, s, o: tgt.id, at: G.t + 8 + 14 * OC.hops[p][tp] });
+      G.reinf.push({ t, s, o: tgt.id, from: p, t0: G.t, at: G.t + 8 + 14 * OC.hops[p][tp] });
       if (s === 0 && !G.qm) S.say(C.off[tgt.up], '➕', 'reinforcements en route to ' + PN(tp), tp, d);
       return null;
     }
@@ -327,16 +327,36 @@
       pl.intel[o.s] = G.t + 60;
     }
   }
+  // direction on the local map that the lane from `from` arrives by
+  function laneAngle(p, from, s) {
+    if (from == null || from === p || from < 0) return s ? 0 : Math.PI;
+    const nb = OC.nextHop(p, from), A = OC.pos[nb], Bp = OC.pos[p];
+    return Math.atan2(A.y - Bp.y, A.x - Bp.x);
+  }
   function deliver() {
     if (!G.reinf.length) return;
     G.reinf = G.reinf.filter(r => {
       if (G.t < r.at) return true;
-      const o = C.off[r.o]; if (o.tr) return true;
-      const us = C.grp[o.id]; const h = homeOf(o.s, o.d, o.p);
-      // reinforcements walk in from base when there is one
-      const hq = o.d === 'g' && C.b[o.p].find(b => b.s === o.s && (b.t === 'hq' || b.t === 'barracks'));
-      const c = hq ? { x: hq.x + (o.s ? -110 : 110), y: hq.y } : us && G.planets[o.p].own !== o.s ? center(us) : h;
-      join(r.t, o, c.x, c.y); return false;
+      const o = C.off[r.o]; if (!o) return false; if (o.tr) return true;
+      const p = o.p, us = C.grp[o.id];
+      let c, kind;
+      if (o.d === 's') { // ships fly in from the lane they came by
+        const a = laneAngle(p, r.from, o.s); c = { x: Math.cos(a) * 2150, y: Math.sin(a) * 2150 }; kind = 'ship';
+      } else {
+        const base = C.b[p].find(b => b.s === o.s && (b.t === 'barracks' || b.t === 'hq'));
+        if (base && (r.from == null || r.from === p)) { c = { x: base.x + (o.s ? -100 : 100), y: base.y + 20 }; kind = 'base'; }
+        else if (base && G.planets[p].own === o.s) { c = { x: base.x + (o.s ? -100 : 100), y: base.y + 20 }; kind = 'base'; }
+        else { // no base of ours: dropship lands at a landing zone away from the fight, then they march to their officer
+          const a = laneAngle(p, r.from, o.s);
+          const spots = G.planets[p].spots.filter(q => q.own === o.s);
+          const lz = spots.sort((x, y) => Math.hypot(x.x, x.y) - Math.hypot(y.x, y.y)).pop();
+          c = lz ? { x: lz.x, y: lz.y } : { x: Math.cos(a) * 640, y: Math.sin(a) * 640 };
+          kind = 'drop';
+        }
+      }
+      const u = join(r.t, o, c.x, c.y);
+      if (u) { u.arrive = kind; fx.push({ k: kind === 'drop' ? 'land' : kind === 'base' ? 'exit' : 'warp', d: o.d, p, x: u.x, y: u.y, s: o.s, t: 0, T: kind === 'drop' ? 2.4 : 1.6 }); }
+      return false;
     });
   }
   function fixPos(u) { const r = Math.hypot(u.x, u.y); if (r > 830) { u.x *= 830 / r; u.y *= 830 / r; } }
@@ -484,6 +504,12 @@
   S.sees = function (p, d, u) {
     if (!u.s || S.omni) return true;
     const f = G.fog[0][p][d];
+    const so = C.off[u.o], stl = so && (so.stl || (C.off[so.up] && C.off[so.up].stl));
+    if (stl && (stl.m === 'hide' || (stl.m === 'ambush' && !stl.sprung)) && !(u.shot && G.t - u.shot < 2) && !(u.hit && G.t - u.hit < 2)) {
+      // hidden: only seen by our units close by
+      const near = C[d][p].some(q => q.s === 0 && dist(q.x, q.y, u.x, u.y) < (d === 'g' ? 170 : 900));
+      if (!near) return false;
+    }
     if (d === 's') return f.v > 0;
     if (f.v === 2) return true;
     if (!f.v) return false;
@@ -1179,8 +1205,15 @@
       const wall = moveU(u, p, tx, ty, dt, mul);
       if (!tgt && !o.fall) tgt = wall || nearB(p, d, u.s, u.x, u.y, RG);
       if (tgt) {
+        const stl = o.stl || (C.off[o.up] && C.off[o.up].stl);
+        let fire = 1, dmul = 1;
+        if (stl && u.s === 0) {
+          const de = tgt.x != null ? dist(u.x, u.y, tgt.x, tgt.y) : 0;
+          if (stl.m === 'hide') { if (!u.hit || G.t - u.hit > 3) fire = 0; }
+          else if (stl.m === 'ambush') { if (de > RG * 0.55 && !stl.sprung) fire = 0; else { stl.sprung = 1; dmul = 1.5; } }
+        }
         if (!o.fall) turn(u, Math.atan2(tgt.y - u.y, tgt.x - u.x), dt);
-        if (u.cd <= 0) { u.cd = 0.8 + rnd() * 0.6; u.shot = G.t; shoot(p, d, u, tgt, D.dps * 0.85 * (0.6 + 0.4 * u.org) * (o.fall ? 0.4 : 1)); }
+        if (fire && u.cd <= 0) { u.cd = 0.8 + rnd() * 0.6; u.shot = G.t; shoot(p, d, u, tgt, D.dps * 0.85 * (0.6 + 0.4 * u.org) * (o.fall ? 0.4 : 1) * dmul); }
       }
       if (!u.hit || G.t - u.hit > 5) { u.org = Math.min(1, u.org + dt * 0.05); if (G.planets[p].own === u.s || o.fall || !en) u.hp = Math.min(D.hp, u.hp + D.hp * dt * 0.006); }
     }
@@ -1389,7 +1422,7 @@
       if (!cap) return;
       cap.p = p; cap.dest = p; cap.tr = null; cap.wait = 0; cap.fall = 0; cap.emb = 0; cap.tasks = [];
       pl.milN = (pl.milN || 0) + 1;
-      for (let i = 0; i < 3; i++) join('inf', cap, hq.x + (s ? -120 : 120), hq.y);
+      for (let i = 0; i < 3; i++) { const u = join('inf', cap, hq.x + (s ? -40 : 40), hq.y + (i - 1) * 30); if (u) { u.arrive = 'base'; fx.push({ k: 'exit', d: 'g', p, x: u.x, y: u.y, s, t: 0, T: 1.6 }); } }
       S.master(s, 'g').next = G.t;
     });
   }
@@ -1583,15 +1616,16 @@
   function addCard(q) {
     const key = q.i + q.p + q.d;
     if ((G.ccool[key] || 0) > G.t || G.cards.length >= 2 || G.t < G.lastCard) return false;
-    G.ccool[key] = G.t + 180; G.lastCard = G.t + 40;
-    G.cards.push(Object.assign({ id: id(), until: G.t + 30 }, q));
+    G.ccool[key] = G.t + 180; G.lastCard = G.t + 60;
+    G.cards.push(Object.assign({ id: id(), until: G.t + 45, born: Date.now() }, q));
     return true;
   }
   function cards() {
-    G.cards = G.cards.filter(c => c.until > G.t);
+    G.cards = G.cards.filter(c => c.until > G.t && !(c.born && Date.now() - c.born > 75000));
     if (G.qm === 2) return;
     for (const d of ['g', 's']) for (const q of S.master(0, d).rep.req) {
       const o = C.off[q.o] || S.master(0, d);
+      if ((q.i === '➕' || q.i === '🆘') && o.helpComing > G.t) continue;
       if (addCard({ i: q.i, text: q.text, p: q.p, d: q.d, o: o.id, who: S.title(o) })) return;
     }
     // an idle general proposes an attack on a weak neighbour
@@ -1612,12 +1646,16 @@
     }
     const k = q.d === 's' || G.planets[q.p].own !== 0 ? 'attack' : 'defend';
     if (q.i === '🆘') {
-      // emergency drop: fresh units straight to that officer, and everyone there rallies
+      // send real reinforcements from the nearest source that can train them; they travel and arrive visibly
       const gen = C.off[q.o]; rally(q.p, q.d);
-      if (gen && gen.l === 1 && S.where(gen) === q.p && G.t >= (G.dropT || 0)) {
-        const kid = S.kids(gen).find(c => c.p === q.p && !c.tr && C.grp[c.id]);
-        if (kid) { G.dropT = G.t + 45; const h = homeOf(0, q.d, q.p); const n = q.d === 'g' ? 4 : 2; for (let i = 0; i < n; i++) { const u = join(q.d === 'g' ? 'inf' : 'corv', kid, h.x, h.y); fx.push({ k: 'drop', d: q.d, p: q.p, x: u.x, y: u.y, s: 0, t: 0, T: 1.5 }); } return '🪂 Emergency drop at ' + PN(q.p); }
-      }
+      const t = q.d === 'g' ? 'inf' : 'corv', want = q.d === 'g' ? 4 : 2; let n = 0;
+      const to = gen && gen.l === 1 ? gen.id : gen && gen.l === 2 ? gen.up : 0;
+      const ps = OC.PLANETS.map((_, i) => i).sort((x, y) => OC.hops[q.p][x] - OC.hops[q.p][y]);
+      for (const p of ps) while (n < want && S.train(t, 0, p, null, to)) n++;
+      if (gen) gen.helpComing = G.t + 150;
+      if (n) return '➕ ' + n + ' reinforcements sent to ' + PN(q.p);
+      S.order(0, { d: q.d, k, p: q.p, prio: 2 });
+      return '👍 Help sent to ' + PN(q.p);
     }
     S.order(0, { d: q.d, k, p: q.p, prio: 2 });
     if (q.i === '⚔️') S.order(0, { d: 's', k: 'attack', p: q.p, prio: 1 });

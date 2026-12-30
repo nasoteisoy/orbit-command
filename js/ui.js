@@ -28,15 +28,16 @@
   $('bCont').hidden = !hasSave();
   $('diff').onclick = e => { const b = e.target.closest('button'); if (!b) return; UI.diff = +b.dataset.d; [...$('diff').children].forEach(c => c.classList.toggle('on', c === b)); };
   $('mapc').onclick = e => { const b = e.target.closest('button'); if (!b) return; UI.rand = +b.dataset.m; [...$('mapc').children].forEach(c => c.classList.toggle('on', c === b)); };
-  $('bNew').onclick = () => { S.create({ diff: UI.diff, seed: UI.rand ? 1 + Math.floor(Math.random() * 99999) : 0 }); S.G.qm = 1; begin(); toast('🔥 3 fronts are burning. Tap 🔥 to jump in'); };
-  $('bCont').onclick = () => { try { S.load(JSON.parse(localStorage.getItem(KEY))); S.rollupAll(); begin(); } catch (e) { localStorage.removeItem(KEY); $('bCont').hidden = true; } };
+  $('bNew').onclick = () => { S.create({ diff: UI.diff, seed: UI.rand ? 1 + Math.floor(Math.random() * 99999) : 0 }); S.G.qm = 1; S.G.speed = 0.5; S.G.pace5 = 1; begin(); toast('🔥 3 fronts are burning. Tap 🔥 to jump in'); };
+  $('bCont').onclick = () => { try { S.load(JSON.parse(localStorage.getItem(KEY))); if (!S.G.pace5) { S.G.speed = 0.5; S.G.pace5 = 1; } S.rollupAll(); begin(); } catch (e) { localStorage.removeItem(KEY); $('bCont').hidden = true; } };
   $('bAgain').onclick = () => { $('end').hidden = true; $('hud').hidden = true; $('start').hidden = false; $('bCont').hidden = true; };
   window.addEventListener('pagehide', UI.save);
   document.addEventListener('visibilitychange', () => { if (document.hidden) UI.save(); });
 
   // ---------- top + nav ----------
   $('bPause').onclick = () => { UI.paused = !UI.paused; refresh(); };
-  $('bSpeed').onclick = () => { const L = [0.5, 1, 2, 4]; S.G.speed = L[(L.indexOf(S.G.speed) + 1) % L.length]; UI.paused = false; refresh(); };
+  $('pace').onclick = e => { const b = e.target.closest('button[data-s]'); if (!b) return; S.G.speed = +b.dataset.s; UI.paused = false; refresh(); };
+  function paceUI() { const G = S.G; for (const b of $('pace').querySelectorAll('button[data-s]')) b.classList.toggle('on', !UI.paused && +b.dataset.s === G.speed); $('bPause').textContent = UI.paused ? '▶' : '⏸'; $('bPause').classList.toggle('on', UI.paused); }
   $('bMenu').onclick = () => openPanel({ menu: 1, tab: 'set' });
   $('bStats').onclick = () => { if (UI.panel && UI.panel.stats) closePanel(); else openPanel({ stats: 1 }); };
   $('cred').onclick = $('own').onclick = $('sup').onclick = () => openPanel({ stats: 1 });
@@ -68,7 +69,7 @@
   function closePanel() { $('panel').hidden = true; UI.panel = null; V.selO = 0; panelHTML = ''; }
 
   // ---------- build bar ----------
-  let barKey = '';
+  let barKey = '', barOpenWas = null;
   const TOOLS = { g: ['barracks', 'factory', 'mine', 'turret', 'shield', 'wall', 'road', 'inf', 'veh', 'arty'], s: ['station', 'platform', 'shipyard', 'harvester', 'corv', 'frig', 'cruiser'] };
   const uIcon = t => ({ arty: '<i class="ci ar"></i>', frig: '<i class="tr fr"></i>', inf: '<i class="sq"></i>', veh: '<i class="ci"></i>', corv: '<i class="tr"></i>', cruiser: '<i class="tr big"></i>' })[t];
   function drawBar() {
@@ -90,7 +91,8 @@
       h += '<button data-a="dest" class="' + (dst ? 'on' : '') + '" title="Who gets new units">📥<span>Send to</span><em>' + (dst ? dst.n : 'Auto') + '</em></button>';
       if (bomb) h += '<i class="sep"></i><button data-a="bomb" class="' + (G.planets[p].bombOn === 0 ? 'on' : '') + '">☄️<span>Bombard</span><em>' + (G.planets[p].bombOn === 0 ? 'ON' : 'OFF') + '</em></button>';
     }
-    if (key !== barKey) { barKey = key; $('bar').innerHTML = h; $('bar').className = L; $('bar').hidden = L === 'gal'; document.documentElement.style.setProperty('--bh', (L === 'gal' ? 0 : $('bar').offsetHeight) + 'px'); }
+    if (L !== 'gal' && !UI.buildOpen && !UI.tool) h = '';
+    if (key !== barKey || UI.buildOpen !== barOpenWas) { barOpenWas = UI.buildOpen; barKey = key; $('bar').innerHTML = h; $('bar').className = L; $('bar').hidden = !h; document.documentElement.style.setProperty('--bh', (L === 'gal' ? 0 : $('bar').offsetHeight) + 'px'); }
     for (const b of $('bar').querySelectorAll('[data-b]')) b.classList.toggle('poor', G.cr[0] < (B[b.dataset.b] || U[b.dataset.b]).cost);
   }
   $('bar').onclick = e => {
@@ -154,7 +156,7 @@
   const cv = $('cv'), ptr = new Map(); let drag = null, pinch = null;
   const local = (sx, sy) => { const [x, y] = V.toW(sx, sy), P = OC.pos[V.focus]; return [x - P.x, y - P.y]; };
   cv.addEventListener('wheel', e => { e.preventDefault(); if (!UI.run) return; closePop(); V.zoomAt(Math.exp(-OC.clamp(e.deltaY, -200, 200) * 0.0022), e.clientX, e.clientY); }, { passive: false });
-  cv.addEventListener('contextmenu', e => { e.preventDefault(); closeAll(); });
+  cv.addEventListener('contextmenu', e => { e.preventDefault(); if (!UI.run) return; if (UI.tool) { setTool(null); refresh(); return; } if (UI.force) tap(e.clientX, e.clientY, true); else { setForce(0); closeAll(); } });
   cv.addEventListener('pointerdown', e => {
     if (!UI.run || e.button === 2) return; audio.unlock();
     cv.setPointerCapture(e.pointerId); ptr.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -220,32 +222,153 @@
       const o = S.off(q); return '<button data-o="' + q + '"><span>' + S.trait(o).i + ' ' + o.n + '</span><small>' + S.title(o) + '</small></button>';
     }).join('') + '</div>';
     el.hidden = false;
-    el.onclick = e => { const b = e.target.closest('button'); if (!b) return; el.hidden = true; if (b.dataset.p != null) pickPlanet(+b.dataset.p, sx, sy); else if (b.dataset.o != null) openPanel({ o: +b.dataset.o }); };
+    el.onclick = e => { const b = e.target.closest('button'); if (!b) return; el.hidden = true; if (b.dataset.p != null) pickPlanet(+b.dataset.p, sx, sy); else if (b.dataset.o != null) { closePanel(); setForce(forceOf(S.off(+b.dataset.o)).id); } };
   }
-  function tap(sx, sy) {
-    const L = V.layer(), [wx, wy] = V.toW(sx, sy);
-    $('choose').hidden = true;
-    if (L === 'gal') {
-      const k = galPick(sx, sy);
-      if (k.none) { closePop(); closePanel(); return; }
-      if (k.many) { closePop(); return chooser(k.many, sx, sy, 'p'); }
-      const p = k.p;
-      if (p === lastTap.p && performance.now() - lastTap.t < 450 && V.sel && V.sel.p === p) { closePop(); V.go(p, 's'); return; }
-      closePanel();
-      return pickPlanet(p, sx, sy);
+  // ---------- direct on-map commands (Empire at War style) ----------
+  UI.force = 0; UI.ctx = null;
+  const forceOf = o => o.l === 2 ? S.off(o.up) : o; // command a captain's general
+  function setForce(id) {
+    UI.force = id || 0; V.selF = id || 0; V.selO = id || 0; hideCtx();
+    const el = $('fsel');
+    if (!id) { el.hidden = true; return; }
+    const o = S.off(id);
+    el.hidden = true; return; // plans are shown on the map only
+    const t = o.tasks && o.tasks[0];
+    el.innerHTML = '<span>🎖️ ' + S.title(o) + '</span><span>' + domI(o.d) + ' ' + Math.round(S.strength(o)) + '</span><small>' + (t ? OC.TASK_I[t.k] + ' ' + PN(t.p) : '💤') + ' · tap target</small><button data-i="1" title="Details">ℹ️</button><button data-x="1" title="Deselect">✕</button>';
+    el.hidden = false;
+  }
+  UI.setForce = setForce;
+  $('bOff').onclick = () => { const m = $('masters'); m.hidden = !m.hidden; $('bOff').classList.toggle('on', !m.hidden); };
+  $('bBuild').onclick = () => { UI.buildOpen = !UI.buildOpen; if (!UI.buildOpen) setTool(null); barKey = ''; refresh(); };
+  $('fsel').onclick = e => { if (e.target.closest('[data-x]')) setForce(0); else if (e.target.closest('[data-i]') && UI.force) openPanel({ o: UI.force }); };
+  function hideCtx() { $('ctx').hidden = true; UI.ctx = null; }
+  function ownForceAt(p, d) { // a force of ours at planet p in branch d
+    const gs = S.kids(S.master(0, d)).filter(g => S.strength(g) > 0.5 && S.where(g) === p);
+    return gs.sort((a, b) => S.strength(b) - S.strength(a))[0] || null;
+  }
+  function issue(k, p, d, x, y, mode, label) {
+    const f = S.off(UI.force); if (!f) return;
+    const who = f.l === 0 ? 0 : f.id;
+    f.stl = mode === 'hide' || mode === 'ambush' ? { m: mode, sprung: 0 } : null;
+    if (f.l === 1) for (const c of S.kids(f)) c.stl = null;
+    const t = S.order(0, { d, k, p, x, y, prio: 1, who, why: label });
+    if (label) t.why = label;
+    if (f.l !== 0 && S.where(f) !== p) (S.G.moves = S.G.moves || []).push({ o: f.id, from: S.where(f), to: p, d, t: S.G.t });
+    closePop(); closePanel();
+    V.cmd = { p, d, x, y, k, label, o: f.id, t: performance.now() };
+    toast('✅ ' + label + ' · ' + S.title(f));
+    audio.pew(); hideCtx(); refresh();
+  }
+  function enemyPlanet(p) { return S.G.planets[p].own !== 0; }
+  // contextual choices for a position
+  function contextAt(sx, sy, p, d, lx, ly) {
+    const G = S.G, opts = [];
+    if (d === 'g') {
+      const groves = (OC.terrain[p].groves || []).some(g => Math.hypot(g.x - lx, g.y - ly) < g.r + 60);
+      opts.push(['defend', 'hold', '🛡️', 'Hold this line']);
+      if (groves) opts.unshift(['defend', 'hide', '🌲', 'Hide here']);
+      opts.push(['defend', 'ambush', '🎯', 'Ambush from here']);
+      opts.push(['attack', null, '⚔️', 'Advance here']);
+      opts.push(['scout', null, '👁️', 'Scout here']);
+    } else {
+      opts.push(['defend', 'hold', '🛡️', 'Guard here']);
+      opts.push(['scout', null, '🛰️', 'Patrol here']);
+      opts.push(['defend', 'ambush', '🎯', 'Ambush here']);
+      opts.push(['attack', null, '⚔️', 'Advance here']);
     }
-    const tags = V.tags.map(t => [Math.hypot(t.x - sx, (t.y - sy) * 0.8), t]).filter(q => q[0] < Math.max(26, q[1].w / 2 + 8)).sort((a, b) => a[0] - b[0]);
-    if (tags.length > 1 && tags[1][0] - tags[0][0] < 14) { closePop(); return chooser(tags.map(q => q[1].o), sx, sy, 'o'); }
-    if (tags.length) { closePop(); return openPanel({ o: tags[0][1].o }); }
+    const pick = opts.slice(0, 4);
+    const el = $('ctx');
+    el.innerHTML = pick.map(([k, m, i, n]) => '<button data-k="' + k + '" data-m="' + (m || '') + '">' + i + '<span>' + n + '</span></button>').join('');
+    el.hidden = false;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    el.style.left = OC.clamp(sx - w / 2, 6, V.W - w - 6) + 'px';
+    el.style.top = OC.clamp(sy + 26 + h > V.H - 80 ? sy - h - 26 : sy + 26, 60, V.H - h - 6) + 'px';
+    UI.ctx = { p, d, x: lx, y: ly, sx, sy };
+    V.cmd = { p, d, x: lx, y: ly, k: 'pick', o: UI.force, t: performance.now() };
+    el.onclick = e => { const b = e.target.closest('button'); if (!b || !UI.ctx) return; const c = UI.ctx; const lab = b.querySelector('span').textContent; issue(b.dataset.k, c.p, c.d, c.x, c.y, b.dataset.m || null, b.querySelector('span').previousSibling ? '' : lab); };
+    // label text
+    el.onclick = e => { const b = e.target.closest('button'); if (!b || !UI.ctx) return; const c = UI.ctx; issue(b.dataset.k, c.p, c.d, c.x, c.y, b.dataset.m || null, b.textContent.trim()); };
+  }
+  function infoPlanet(p, d) {
+    const o = { p, x: null, y: null, d: d || 'g', gal: 1, info: 1 };
+    orderPop(o, 0, 0);
+    // strip command buttons: info only
+    for (const b of $('pop').querySelectorAll('[data-k=attack],[data-k=defend],[data-k=scout],[data-k=prio],[data-w],[data-k=sendto],[data-k=sendfrom]')) b.remove();
+    for (const r of $('pop').querySelectorAll('.row')) if (!r.querySelector('button')) r.remove();
+    const by = $('pop').querySelector('.by'); if (by) by.remove();
+    const hint = document.createElement('div'); hint.className = 'doing';
+    const mine = ownForceAt(p, d || 'g') || ownForceAt(p, (d || 'g') === 'g' ? 's' : 'g');
+    hint.textContent = mine ? '🎖️ Tap ' + S.title(mine) + '’s label to select, then tap a target' : '🎖️ Select a force first to give orders';
+    $('pop').appendChild(hint);
+  }
+  // send the selected force to reinforce general tg: they travel to tg and join
+  function reinforce(tg) {
+    const f = S.off(UI.force); if (!f || !tg) return;
+    tg = tg.l === 2 ? S.off(tg.up) : tg;
+    if (tg.d !== f.d) { toast('⚠️ ' + (tg.d === 'g' ? '🪖' : '🚀') + ' ' + S.title(tg) + ' needs ' + (tg.d === 'g' ? 'troops' : 'ships')); return; }
+    const to = S.where(tg), from = S.where(f);
+    const who = f.l === 0 ? 0 : f.id;
+    S.order(0, { d: f.d, k: 'defend', p: to, prio: 1, who, why: '➕ Reinforce ' + S.title(tg) });
+    (S.G.reinfTo = S.G.reinfTo || []).push({ o: who || f.id, to: tg.id, p: to, from, d: f.d, n: Math.round(S.strength(f)), t: S.G.t });
+    tg.helpComing = S.G.t + 150;
+    S.G.cards = S.G.cards.filter(c => !(c.o === tg.id && (c.i === '➕' || c.i === '🆘')));
+    S.say(tg, '➕', 'thanks, help is coming', to, tg.d, 1);
+    V.cmd = { p: to, d: f.d, x: null, y: null, k: 'defend', label: '➕ Reinforce ' + tg.n, o: f.id, t: performance.now() };
+    toast('✅ ➕ ' + S.title(f) + ' → ' + S.title(tg) + ' at ' + PN(to));
+    audio.pew(); closePop(); hideCtx(); refresh();
+  }
+  function tap(sx, sy, right) {
+    const L = V.layer();
+    $('choose').hidden = true;
+    const F = UI.force ? S.off(UI.force) : null;
+    if (L === 'gal') {
+      // travelling groups / labels
+      const tg = V.tags.concat(V.gtags || []).map(t => [Math.hypot(t.x - sx, t.y - sy), t]).filter(q => q[0] < 28).sort((a, b) => a[0] - b[0])[0];
+      if (tg && F && tg[1].o) { const o = forceOf(S.off(tg[1].o)); if (o && o.id !== F.id && o.d === F.d) return reinforce(o); }
+      const k = tg ? { p: -1 } : galPick(sx, sy);
+      if (tg && !F) { const o = forceOf(S.off(tg[1].o)); setForce(o.id); return; }
+      if (k.none) { setForce(0); closePop(); closePanel(); hideCtx(); return; }
+      if (k.many && !F) { closePop(); return chooser(k.many, sx, sy, 'p'); }
+      const p = k.p; V.focus = p;
+      if (F) {
+        const d = F.d;
+        const other = ownForceAt(p, d);
+        if (other && other.id !== F.id && F.l !== 0 && S.where(F) !== p && S.G.planets[p].own === 0) return reinforce(other);
+        if (enemyPlanet(p)) return issue('attack', p, d, null, null, null, '⚔️ Attack ' + PN(p));
+        return issue('defend', p, d, null, null, null, '🛡️ Move to ' + PN(p));
+      }
+      // nothing selected: tap own force on planet selects it, otherwise info
+      closePanel();
+      const mine = G_own(p) === 0 ? (ownForceAt(p, 'g') || ownForceAt(p, 's')) : null;
+      if (mine) { closePop(); setForce(mine.id); return; }
+      return infoPlanet(p, 'g');
+    }
     const p = V.focus, [lx, ly] = local(sx, sy), r = Math.hypot(lx, ly), C = S.cache();
     const d = r < OC.R * 1.05 ? 'g' : 's';
+    const tags = V.tags.map(t => [Math.hypot(t.x - sx, (t.y - sy) * 0.8), t]).filter(q => q[0] < Math.max(26, q[1].w / 2 + 8)).sort((a, b) => a[0] - b[0]);
+    // nearest own unit / enemy unit
+    let own = null, od = 1e9, en = null, ed = 1e9;
+    for (const u of C[d][p] || []) { const [ux, uy] = V.toS(OC.pos[p].x + u.x, OC.pos[p].y + u.y); const dd = Math.hypot(ux - sx, uy - sy); if (u.s === 0) { if (dd < od) { od = dd; own = u; } } else if (S.sees(p, d, u) && dd < ed) { ed = dd; en = u; } }
+    if (tags.length && !F) { const o = forceOf(S.off(tags[0][1].o)); setForce(o.id); closePop(); return; }
+    if (tags.length && F && tags[0][1].o && forceOf(S.off(tags[0][1].o)).id !== F.id) { return reinforce(forceOf(S.off(tags[0][1].o))); }
+    if (!F && own && od < 24) { setForce(forceOf(S.off(own.o)).id); closePop(); return; }
     if (d === 'g' && L === 's') return V.go(p, 'g');
+    if (F) {
+      if (en && ed < 30) return issue('attack', p, d, en.x, en.y, null, '⚔️ Attack enemy');
+      let eb = null, ebd = 1e9;
+      for (const q of C.b[p]) { if (q.s !== 1 || q.t === 'road' || B[q.t].dom !== d || !S.sees(p, d, q)) continue; const [bx, by] = V.toS(OC.pos[p].x + q.x, OC.pos[p].y + q.y); const dd = Math.hypot(bx - sx, by - sy); if (dd < 28 && dd < ebd) { ebd = dd; eb = q; } }
+      if (eb) return issue('attack', p, d, eb.x, eb.y, null, '⚔️ Attack ' + B[eb.t].name);
+      if (r > 3200) { setForce(0); return; }
+      if (right) return issue(enemyPlanet(p) ? 'attack' : 'defend', p, d, lx, ly, null, enemyPlanet(p) ? '⚔️ Advance here' : '🛡️ Hold here');
+      if (UI.ctx && Math.hypot(UI.ctx.sx - sx, UI.ctx.sy - sy) < 30) { const c = UI.ctx; return issue('defend', c.p, c.d, c.x, c.y, null, '🛡️ Hold here'); }
+      return contextAt(sx, sy, p, d, lx, ly);
+    }
     let b = null, bd = 1e9;
     for (const q of C.b[p]) { if (q.t === 'road' || q.t === 'wall' || B[q.t].dom !== d || q.s !== 0) continue; const dd = Math.hypot(q.x - lx, q.y - ly) * V.cam.z; const rad = Math.max(26, (d === 'g' ? B[q.t].size * 32 : B[q.t].r * 1.2) * V.cam.z + 6); if (dd < rad && dd < bd) { bd = dd; b = q; } }
     if (b) { closePanel(); return bldPop(b, sx, sy); }
-    if (r > 3200) { closePop(); return; }
+    if (r > 3200) { closePop(); closePanel(); hideCtx(); return; }
     closePanel();
-    orderPop({ p, x: lx, y: ly, d }, sx, sy);
+    infoPlanet(p, d);
   }
   UI.tap = tap;
   function showPop(h, sx, sy) {
@@ -288,7 +411,7 @@
     const enemy = pl.own !== 0;
     h += '<div class="row ord"><button data-k="attack" class="pri">⚔️<span>Attack</span></button><button data-k="defend">🛡️<span>Defend</span></button><button data-k="scout">👁️<span>Scout</span></button><button data-k="prio" class="' + (o.prio > 1 ? 'on' : '') + '">⭐<span>Priority</span></button></div>';
     const zoomL = V.layer() === 'gal' ? (o.d === 's' ? 's' : 'g') : null;
-    h += '<div class="row">' + (o.gal ? '<button data-k="goG">🌍<span> Land</span></button><button data-k="goS">🛰️<span> Orbit</span></button>' : '<button data-k="whole">🌐 Whole ' + (o.d === 'g' ? 'planet' : 'orbit') + '</button>') + (pl.own === 0 ? '<button data-k="build">🏗️ Build</button>' : '') + (enemy && !(kg.live && kg.full) ? '<button data-k="probe" ' + (S.probing(o.p) ? 'disabled' : '') + '>🔭 Probe ' + (S.probing(o.p) ? '…' : '💰' + S.PROBE) + '</button>' : '') + '</div>';
+    h += '<div class="row">' + (o.gal ? '<button data-k="goG">🌍<span> Land</span></button><button data-k="goS">🛰️<span> Orbit</span></button>' : '<button data-k="whole">🌐 Whole ' + (o.d === 'g' ? 'planet' : 'orbit') + '</button>') + (pl.own === 0 ? '<button data-k="build">🏗️ Build</button>' : '') + '<button data-k="sendto">📥<span> Send to…</span></button>' + (S.force(o.p, o.d, 0) > 0.5 || o.gal ? '<button data-k="sendfrom">📤<span> Send from…</span></button>' : '') + (enemy && !(kg.live && kg.full) ? '<button data-k="probe" ' + (S.probing(o.p) ? 'disabled' : '') + '>🔭 Probe ' + (S.probing(o.p) ? '…' : '💰' + S.PROBE) + '</button>' : '') + '</div>';
     const ww = whoWill(o);
     h += '<div class="by">🎖️ Officer: <b>' + (ww || '—') + '</b>' + (o.who ? '' : ' <small>(auto)</small>') + '</div>';
     h += '<div class="row chips"><button data-w="0" class="' + (!o.who ? 'on' : '') + '">🧠 Auto</button>' + gens.map(k => '<button data-w="' + k.id + '" class="' + (o.who === k.id ? 'on' : '') + '">' + S.trait(k).i + ' ' + k.n + ' <small style="opacity:.6">' + PN(S.where(k)).slice(0, 3) + '</small></button>').join('') + '</div>';
@@ -304,6 +427,7 @@
       if (k === 'prio') { o.prio = o.prio > 1 ? 1 : 2; toast(o.prio > 1 ? '⭐ Priority: two officers' : '⭐ Normal priority'); return orderPop(o, sx, sy); }
       if (k === 'whole') { o.x = o.y = null; o.gal = 1; return orderPop(o, sx, sy); }
       if (k === 'goS' || k === 'goG') { const pp = o.p; closePop(); return V.go(pp, k === 'goS' ? 's' : 'g'); }
+      if (k === 'sendto' || k === 'sendfrom') { const pp = o.p, dd = o.d; closePop(); return sendPop(k === 'sendto' ? 'to' : 'from', pp, dd, null); }
       if (k === 'build') { const pp = o.p, dd = o.d; closePop(); V.focus = pp; return V.go(pp, dd === 's' ? 's' : 'g'); }
       const t = S.order(0, { d: o.d, k, p: o.p, x: o.x, y: o.y, prio: o.prio, who: o.who });
       const who = S.kids(S.master(0, o.d)).filter(g => g.tasks.some(q => q.src === t.id)).map(g => S.title(g));
@@ -412,7 +536,7 @@
         '<div class="setrow"><span style="font-size:22px">🧠</span><div class="g">Initiative<small>Officers pick their own fights</small></div><button data-a="auto" class="' + (S.G.auto[0] ? 'on' : '') + '">' + (S.G.auto[0] ? 'ON' : 'OFF') + '</button></div>' +
         '<div class="setrow"><span style="font-size:22px">' + (audio.muted ? '🔇' : '🔊') + '</span><div class="g">Sound</div><button data-a="mute">' + (audio.muted ? 'OFF' : 'ON') + '</button></div>' +
         '<div class="row"><button data-a="help">💡 Show hints</button><button data-a="quit">💾 Save & quit</button></div>' +
-        '<ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🪐</span>Tap a planet, then ⚔️ Attack or 🛡️ Defend</li><li><span>📊</span>Stats shows the whole war</li><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold the posts to take a planet</li><li><span>🔭</span>Probe or scout to reveal enemies. Old reports fade</li><li><span>🚀</span>Clear the orbit before landing</li><li><span>🎖️</span>Your orders rally troops: +30% damage. ⭐ Priority sends two officers</li><li><span>🔒</span>Hold 6 worlds to storm the capital</li><li><span>⏱</span>After 25:00, a 3-world lead wins</li></ul>';
+        '<ul class="how" style="margin:10px 0 0;font-size:13px"><li><span>🎖️</span>Tap one of your officers (or their planet) to select them</li><li><span>⚔️</span>Then tap an enemy planet or enemy unit: they attack right away</li><li><span>🛡️</span>Tap a spot: small choices appear there (Hide, Ambush, Hold, Advance). Tap the spot again to move there</li><li><span>➕</span>To send help to a general: select another force, then tap that general’s label</li><li><span>🖱️</span>On a computer, right-click gives the order too</li><li><span>📊</span>Stats shows the whole war</li><li><span>🛣️</span>Roads: faster troops, +25% output</li><li><span>🧱</span>Walls block and give cover</li><li><span>🚩</span>Hold the posts to take a planet</li><li><span>🔭</span>Probe or scout to reveal enemies. Old reports fade</li><li><span>🚀</span>Clear the orbit before landing</li><li><span>🎖️</span>Your orders rally troops: +30% damage. ⭐ Priority sends two officers</li><li><span>🔒</span>Hold 6 worlds to storm the capital</li><li><span>⏱</span>After 25:00, a 3-world lead wins</li></ul>';
       else if (tab === 'orders') h += (ts.map(t => '<div class="it"><span>' + OC.TASK_I[t.k] + (t.prio > 1 ? '⭐' : '') + '</span><div class="g" data-j="' + t.p + ',' + t.d + '">' + domI(t.d) + ' ' + PN(t.p) + '<small>' + t.why + '</small></div><button class="go" data-t="' + t.id + '">✕</button></div>').join('') || '<p>No orders.</p>');
       else if (tab === 'tree') h += '<div class="tree"><div class="tn">👑 You</div>' + ['g', 's'].map(d => node(S.master(0, d))).join('') + '</div>';
       else if (tab === 'tech') h += techHTML();
@@ -429,6 +553,10 @@
       h += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:6px">' + chain.map(q => '<span class="crumb" data-o="' + q.id + '">' + q.n + ' ›</span>').join(' ') + X + '</div>';
       const tr = S.trait(o);
       h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + ' <span title="' + tr.n + '">' + tr.i + '</span>' + (S.rank(o) ? ' <span style="color:#ffd166">' + '★'.repeat(S.rank(o)) + '</span>' : '') + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', S.ord(o.num) + (o.d === 'g' ? ' company' : ' wing')][o.l] + '</div></div></div>';
+      if (o.l > 0) { const up = S.off(o.up), gen = o.l === 2 ? S.off(up.up) : up; const leaf = o.l === 2 ? o : S.leaves(o)[0];
+        const why = leaf && leaf.raidP != null ? '🗡️ Raiding ' + PN(leaf.raidP) + ' on ' + S.title(up).replace(/^\S+ /, '') + '’s own call' : leaf && leaf.guard != null ? '🛡️ Guarding ' + PN(leaf.guard) : leaf && leaf.tr ? '🚀 Travelling ' + PN(leaf.tr.from) + ' → ' + PN(leaf.tr.to) : leaf && leaf.fall ? '↩ Falling back' : '';
+        const mv = (S.G.moves || []).filter(m => m.o === o.id || m.o === up.id).pop();
+        h += '<div class="doing partof">🎖️ Part of ' + (o.l === 2 ? S.title(gen) + ' → ' + S.title(up) : S.title(up)) + (why ? '<br>' + why : '') + (mv ? '<br>📤 Your send: ' + PN(mv.from) + ' → ' + PN(mv.to) : '') + '</div>'; }
       h += '<div class="say' + (o.l === 0 ? ' sitrep' : '') + '">' + (o.l === 0 ? '' : '“') + summary(o) + (o.l === 0 ? '' : '”') + '</div>';
       h += '<div class="stats"><div>' + r.n + '<small>' + (o.d === 'g' ? 'Units' : 'Ships') + '</small></div><div>' + Math.round(r.pct * 100) + '%<small>Health</small></div><div class="r">' + (o.l < 2 && r.en ? '~' : '') + r.en + '<small>' + (o.l < 2 && r.en ? '⏱' + S.age(r.age) : 'Enemy') + '</small></div><div>' + r.lost + '<small>Lost</small></div></div>';
       if (o.l < 2) h += '<div class="row chips">' + ['🐢 Cautious', '⚖️ Balanced', '🔥 Aggressive'].map((n, i) => '<button style="flex:1" data-p="' + i + '" class="' + (S.stance(o) === i ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
@@ -492,10 +620,10 @@
     drawPanel(); refresh();
   };
 
-  const HINTS = [['🪐 Tap a planet, then ⚔️ Attack', () => V.layer() !== 'gal'], ['🎖️ Tap a Grand officer to hear his report', () => UI.panel && UI.panel.o], ['⚔️ Tap any spot and give an order', () => S.G.tasks.some(t => !t.s)], ['🏗️ Go home 👑 and build something', () => S.G.stats.built[0] > (UI.b0 || 0)]];
+  const HINTS = [['🎖️ Tap your officer, then tap an enemy to attack', () => V.layer() !== 'gal'], ['🎖️ Tap a Grand officer to hear his report', () => UI.panel && UI.panel.o], ['🛡️ Tap a spot for Hide, Ambush or Hold', () => S.G.tasks.some(t => !t.s)], ['🏗️ Go home 👑 and build something', () => S.G.stats.built[0] > (UI.b0 || 0)]];
   $('hint').addEventListener('click', e => { if (e.target.closest('.hx')) { UI.hintOff = true; try { localStorage.setItem('orbit-hint-off', '1'); } catch (x) {} $('hint').hidden = true; e.stopPropagation(); } }, true);
   try { UI.hintOff = !!localStorage.getItem('orbit-hint-off'); } catch (e) {}
-  $('hint').onclick = () => { const i = S.G.hint || 0; if (i === 0) hot(); else if (i === 1) openPanel({ o: S.master(0, 'g').id }); else if (i === 3) { closeAll(); V.go(0, 'g'); } else S.G.hint = i + 1; };
+  $('hint').onclick = e => { if (e.target.closest('.hx')) return; const i = S.G.hint || 0; if (i === 0) { closeAll(); V.home(); startTour('attack'); } else if (i === 1) openPanel({ o: S.master(0, 'g').id }); else if (i === 3) { closeAll(); V.go(0, 'g'); startTour('build'); } else S.G.hint = i + 1; };
   function hints() {
     const G = S.G; let i = G.hint || 0;
     if (i === 3 && UI.b0 == null) UI.b0 = G.stats.built[0];
@@ -503,6 +631,72 @@
     const show = !!HINTS[i] && !UI.hintOff && !UI.panel && !UI.tool && $('pop').hidden && G.t < 600;
     $('hint').hidden = !show; if (show && $('hint').dataset.i !== String(i)) { $('hint').dataset.i = i; $('hint').innerHTML = '<span class="ht">' + HINTS[i][0] + '</span><span class="hx" title="Dismiss">✕</span>'; }
   }
+
+  // ---------- situation overview ----------
+  let sitKey = '', sitMin = false;
+  try { sitMin = !!localStorage.getItem('orbit-sit-min'); } catch (e) {}
+  function situation() {
+    const G = S.G, items = [];
+    for (const d of ['g', 's']) {
+      const m = S.master(0, d); if (!m.rep) continue;
+      for (const p in m.rep.fronts) {
+        const f = m.rep.fronts[p], pl = G.planets[f.p];
+        if (f.threat > 0.5 && !f.unk) {
+          const losing = f.threat > f.str * 1.15;
+          if (pl.own === 0) items.push({ pr: losing ? 10 : 5, t: (losing ? '🔴 Losing at ' : '🛡️ Defending ') + PN(f.p), p: f.p, d, a: [['reinforce', '📥', 'Reinforce'], ['look', '🔍', 'Look']] });
+          else items.push({ pr: 4, t: '🔵 Attacking ' + PN(f.p), p: f.p, d, a: [['reinforce', '📥', 'Reinforce'], ['look', '🔍', 'Look']] });
+        }
+      }
+    }
+    const cut = G.planets.map((pl, i) => i).filter(i => G.planets[i].own === 0 && !S.supplied(0, i));
+    if (cut.length) items.push({ pr: 6, t: '⚠️ ' + PN(cut[0]) + ' cut off', p: cut[0], d: 'g', a: [['look', '🔍', 'Look']] });
+    if (G.cr[0] >= 250) items.push({ pr: 3, t: '💰 ' + Math.floor(G.cr[0]) + ' credits to spend', p: 0, d: 'g', a: [['build', '🏗️', 'Build'], ['tech', '🔬', 'Upgrade']] });
+    const mv = (G.moves || []).filter(m => { const o = S.off(m.o); return o && S.where(o) !== m.to; }).slice(-1)[0];
+    if (mv) items.push({ pr: 2, t: '📤 ' + S.off(mv.o).n + ': ' + PN(mv.from) + ' → ' + PN(mv.to), p: mv.to, d: mv.d, a: [['look', '🔍', 'Look']] });
+    items.sort((a, b) => b.pr - a.pr);
+    const top = items.slice(0, 3);
+    if (!top.length) top.push({ pr: 0, t: '😌 All quiet', p: -1, d: 'g', a: [] });
+    // what can I do?
+    const opts = '<div class="sitrow can"><span class="st">❓ What can I do?</span><span class="sa"><button data-sa="attack">⚔️ Attack</button><button data-sa="send">📤 Send</button><button data-sa="build2">🏗️ Build</button><button data-sa="stats">📊 Stats</button></span></div>';
+    const h = top.map(it => '<div class="sitrow" data-p="' + it.p + '" data-d="' + it.d + '"><span class="st">' + it.t + '</span><span class="go">🔍</span></div>').join('');
+    const key = h + sitMin;
+    if (key !== sitKey) { sitKey = key; $('sitB').innerHTML = h; }
+    $('sit').classList.toggle('min', sitMin);
+    $('sitH').querySelector('i').textContent = sitMin ? '▸' : '▾';
+    const hs = sitMin ? ' ' + top[0].t : ''; if ($('sitH').querySelector('span').textContent !== 'Now' + hs) $('sitH').querySelector('span').textContent = 'Now' + hs;
+  }
+  if (window.innerWidth < 700 && !localStorage.getItem('orbit-sit-set')) sitMin = true;
+  $('sitH').onclick = () => { sitMin = !sitMin; try { localStorage.setItem('orbit-sit-set', '1'); } catch (e) {} try { localStorage.setItem('orbit-sit-min', sitMin ? '1' : ''); } catch (e) {} sitKey = ''; situation(); };
+  $('sitB').onclick = e => { const r = e.target.closest('.sitrow'); if (!r) return; const p = +r.dataset.p; if (p >= 0) { closePop(); closePanel(); jump(p, r.dataset.d); } };
+  // ---------- guided help: highlight the real target step by step ----------
+  const TOURS = {
+    attack: [['own', '🎖️ Tap your officer’s planet to select them', () => !!UI.force], ['gal', '⚔️ Now tap the glowing enemy planet', () => S.G.tasks.some(t => t.s === 0 && t.at >= tour.t0)], ['done', '✅ Order sent', () => S.G.tasks.some(t => t.s === 0 && t.at >= tour.t0)]],
+    send: [['gal', '🪐 Tap your glowing planet', () => V.layer() === 'gal'], ['sendfrom', '📤 Tap Send from…', () => !$('pop').hidden], ['src', '🎖️ Pick who goes, then where', () => !!$('pop').querySelector('[data-send]')]],
+    build: [['bar', '🏗️ Tap a building below', () => !!UI.tool], ['ok', '✓ Tap Build', () => false]],
+  };
+  let tour = null;
+  function startTour(k) { tour = { k, i: 0, t0: S.G.t }; UI.hintOff = true; $('hint').hidden = true; tourStep(); }
+  function tourTarget() {
+    if (!tour) return null; const st = TOURS[tour.k][tour.i]; if (!st) return null;
+    if (st[0] === 'own') { const p = OC.PLANETS.map((_, i) => i).find(i => G_own(i) === 0 && S.kids(S.master(0, 'g')).some(k => S.strength(k) > 0 && S.where(k) === i)) ?? 0; const [x, y] = V.toS(OC.pos[p].x, OC.pos[p].y); return { x, y, r: 40, text: st[1] }; }
+    if (st[0] === 'gal') { const p = tour.k === 'send' ? 0 : (OC.PLANETS.map((_, i) => i).find(i => G_own(i) !== 0 && OC.ADJ[i].some(n => G_own(n) === 0)) ?? 3); const [x, y] = V.toS(OC.pos[p].x, OC.pos[p].y); return { x, y, r: 40, text: st[1] }; }
+    const sel = st[0] === 'pop' ? '#pop [data-k=attack]' : st[0] === 'sendfrom' ? '#pop [data-k=sendfrom]' : st[0] === 'src' ? '#pop .srcl button' : st[0] === 'bar' ? '#bar [data-b=mine]' : '#place .ok';
+    const el = document.querySelector(sel); if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, r: Math.max(b.width, b.height) / 2 + 8, text: st[1] };
+  }
+  const G_own = i => S.G.planets[i].own;
+  function tourStep() {
+    const box = $('tour'); if (!tour) { box.hidden = true; document.querySelectorAll('.glow').forEach(e => e.classList.remove('glow')); return; }
+    const steps = TOURS[tour.k];
+    while (tour.i < steps.length - 1 && steps[tour.i + 1][2]()) tour.i++;
+    if (steps[tour.i][0] === 'done' || (tour.k === 'build' && !UI.tool && tour.i > 0) || (tour.i > 0 && $('pop').hidden && tour.k !== 'build' && V.layer() === 'gal' && tour.i >= steps.length - 1)) { tour = null; box.hidden = true; return; }
+    const t = tourTarget(); if (!t) { box.hidden = true; return; }
+    box.hidden = false; box.style.left = t.x + 'px'; box.style.top = t.y + 'px'; box.style.width = box.style.height = t.r * 2 + 'px';
+    box.querySelector('span').textContent = t.text;
+    box.querySelector('span').style.top = t.y > V.H / 2 ? '-34px' : (t.r * 2 + 6) + 'px';
+  }
+  UI.tourStep = tourStep;
+  $('tour').querySelector('.tx').onclick = () => { tour = null; $('tour').hidden = true; };
+  function situationRefresh() { situation(); tourStep(); }
   // ---------- HUD ----------
   let mHTML = '';
   function refresh() {
@@ -512,12 +706,13 @@
     $('own').innerHTML = '<b>🪐 <span class="b">' + n(0) + '</span><span style="color:#889">·</span><span class="r">' + n(1) + '</span></b><small>Planets</small>';
     $('sup').innerHTML = '<b>📦 ' + Math.round(S.used(0)) + '/' + S.cap(0) + '</b><small>Supply</small>';
     $('bPause').textContent = UI.paused ? '▶' : '⏸'; $('bPause').classList.toggle('on', UI.paused);
-    $('bSpeed').textContent = G.speed + '×';
+    paceUI();
     const nb = G.planets.filter((_, i) => (S.force(i, 'g', 0) > 0.5 && S.force(i, 'g', 1) > 0.5) || (S.force(i, 's', 0) > 0.5 && S.force(i, 's', 1) > 0.5)).length;
     if ($('bHot').dataset.n !== String(nb)) { $('bHot').dataset.n = nb; $('bHot').innerHTML = '🔥' + (nb ? '<b>' + nb + '</b>' : ''); }
     const L = V.layer(V.tg.z);
     $('bGal').classList.toggle('on', L === 'gal'); $('bOrb').classList.toggle('on', L === 's'); $('bGnd').classList.toggle('on', L === 'g');
     if (UI.tool && (L !== B[UI.tool].dom) && !V.fly) setTool(null);
+    $('bBuild').hidden = L === 'gal'; $('bBuild').classList.toggle('on', !!UI.buildOpen || !!UI.tool);
     const kn = L === 'gal' ? null : S.known(0, V.focus, L, 2), oc = kn && kn.live ? S.orbitCtl(V.focus) : -1;
     $('where').textContent = L === 'gal' ? '' : OC.bio(V.focus).i + ' ' + PN(V.focus) + ' · ' + (L === 'g' ? 'Ground' : 'Orbit') + (!kn.live ? ' · ' + S.intelText(kn) : oc === 0 ? ' · 🔵 orbit' : oc === 1 ? ' · 🔴 orbit' : '');
     let h = '';
@@ -535,22 +730,86 @@
         cur.forEach((c, i) => { if (c.className !== nxt[i].className) c.className = nxt[i].className; if (c.innerHTML !== nxt[i].innerHTML) c.innerHTML = nxt[i].innerHTML; });
       } else box.innerHTML = h;
     }
-    drawBar(); drawCards(); hints();
+    drawBar(); drawCards(); hints(); situationRefresh();
   }
   UI.refresh = refresh;
-  $('masters').onclick = e => { const c = e.target.closest('[data-o]'); if (!c) return; if (UI.panel && UI.panel.o === +c.dataset.o) closePanel(); else openPanel({ o: +c.dataset.o }); };
+  $('masters').onclick = e => { const c = e.target.closest('[data-o]'); if (!c) return; if (UI.force === +c.dataset.o) { setForce(0); openPanel({ o: +c.dataset.o }); } else { closePanel(); setForce(+c.dataset.o); toast('🎖️ ' + S.title(S.off(+c.dataset.o)) + ' selected · tap a planet'); } };
   let cardKey = '';
+
+  // sources that can send forces of branch d to planet to: generals (l===1) with strength, not already there
+  function sources(d, to) {
+    return S.kids(S.master(0, d)).filter(g => S.strength(g) > 0.5 && !g.tr).map(g => { const p = S.where(g); return { g, p, str: Math.round(S.strength(g)), hops: OC.hops[p][to], eta: Math.round(OC.hops[p][to] * (d === 's' ? 14 : 18) + 3) }; }).filter(q => q.p !== to).sort((a, b) => a.hops - b.hops || b.str - a.str);
+  }
+  function suggestSource(d, to) { const L = sources(d, to); return L.find(q => S.G.planets[q.p].own === 0 && !(S.force(q.p, d, 1) > 0.5)) || L[0] || null; }
+  function sendForce(gid, to, d) {
+    const g = S.off(gid); if (!g) return '';
+    const from = S.where(g), k = S.G.planets[to].own === 0 ? 'defend' : 'attack';
+    S.order(0, { d, k, p: to, prio: 2, who: gid, why: 'Reinforce ' + PN(to) });
+    (S.G.moves = S.G.moves || []).push({ o: gid, from, to, d, t: S.G.t });
+    audio.pew();
+    return '✅ ' + domI(d) + ' ' + S.title(g) + ' (' + Math.round(S.strength(g)) + '): ' + PN(from) + ' → ' + PN(to);
+  }
+  function srcList(d, to, sug) {
+    const L = sources(d, to);
+    if (!L.length) return '<p>No ' + (d === 'g' ? 'troops' : 'ships') + ' free to send.</p>';
+    return '<div class="srcl">' + L.map(q => '<button data-send="' + q.g.id + '" data-to="' + to + '" data-d="' + d + '" class="' + (sug && sug.g.id === q.g.id ? 'sug' : '') + '"><span>' + S.trait(q.g).i + ' ' + S.title(q.g) + (sug && sug.g.id === q.g.id ? ' ⭐ suggested' : '') + '</span><small>📍 ' + PN(q.p) + ' · ' + domI(d) + ' ' + q.str + ' · ⏱ ~' + q.eta + 's</small></button>').join('') + '</div>';
+  }
+  // picker sheet: mode 'from' = send forces FROM planet p to somewhere; 'to' = bring forces TO planet p from somewhere
+  function sendPop(mode, p, d, src) {
+    d = d || 'g'; closePanel();
+    let h = '<h3>' + (mode === 'from' ? '📤 Send from ' + PN(p) : '📥 Send to ' + PN(p)) + '<i class="sp"></i><button class="x" data-k="x">✕</button></h3>';
+    h += '<div class="row chips"><button data-sd="g" class="' + (d === 'g' ? 'on' : '') + '">🪖 Troops</button><button data-sd="s" class="' + (d === 's' ? 'on' : '') + '">🚀 Ships</button></div>';
+    if (mode === 'from') {
+      const here = S.kids(S.master(0, d)).filter(g => S.strength(g) > 0.5 && S.where(g) === p);
+      if (!here.length) h += '<p>No ' + (d === 'g' ? 'troops' : 'ships') + ' of yours at ' + PN(p) + '.</p>';
+      else if (src == null) h += '<div class="by">Who goes?</div><div class="srcl">' + here.map(g => '<button data-src="' + g.id + '"><span>' + S.trait(g).i + ' ' + S.title(g) + '</span><small>' + domI(d) + ' ' + Math.round(S.strength(g)) + '</small></button>').join('') + '</div>';
+      else {
+        const g = S.off(src);
+        h += '<div class="by">🎖️ ' + S.title(g) + ' (' + domI(d) + ' ' + Math.round(S.strength(g)) + ') → where?</div><div class="srcl">' + OC.PLANETS.map((P, i) => i).filter(i => i !== p).sort((a, b) => OC.hops[p][a] - OC.hops[p][b]).map(i => { const o = S.G.planets[i].own; return '<button data-send="' + src + '" data-to="' + i + '" data-d="' + d + '"><span>' + (o === 0 ? '🔵 ' : o === 1 ? '🔴 ' : '⚪ ') + PN(i) + (o === 0 ? ' · Defend' : ' · Attack') + '</span><small>⏱ ~' + Math.round(OC.hops[p][i] * (d === 's' ? 14 : 18) + 3) + 's · 🔵 ' + Math.round(S.force(i, d, 0)) + '</small></button>'; }).join('') + '</div>';
+      }
+    } else {
+      const sug = suggestSource(d, p);
+      h += '<div class="by">Pick who comes to ' + PN(p) + ':</div>' + srcList(d, p, sug);
+    }
+    showPop(h);
+    V.mark = { to: mode === 'to' ? p : -1, from: mode === 'from' ? p : -1 };
+    $('pop').onclick = e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.k === 'x') { V.mark = null; return closePop(); }
+      if (b.dataset.sd) return sendPop(mode, p, b.dataset.sd, null);
+      if (b.dataset.src) return sendPop(mode, p, d, +b.dataset.src);
+      if (b.dataset.send) { const msg = sendForce(+b.dataset.send, +b.dataset.to, b.dataset.d); toast(msg); V.mark = null; closePop(); refresh(); }
+    };
+  }
+  UI.sendPop = sendPop;
   function drawCards() {
-    const cs = S.cards().slice(0, V.W < 700 ? 1 : 2), key = cs.map(c => c.id).join();
+    const cs = S.cards().slice(0, V.W < 700 ? 1 : 2), key = cs.map(c => c.id + ':' + (UI.cardPick === c.id ? 1 : 0)).join();
     if (key === cardKey) return; cardKey = key;
-    $('cards').innerHTML = cs.map(c => { const o = S.off(c.o); return '<div class="rc" data-c="' + c.id + '"><div class="rq" data-j="1">' + face(o, 36) + '<div><b>' + c.who + '</b><div>' + c.i + ' ' + c.text + '</div></div></div><button data-y="1" class="yes">👍 Send</button><button data-y="0">✖️</button></div>'; }).join('');
+    $('cards').innerHTML = cs.map(c => {
+      const o = S.off(c.o);
+      if (c.i === '➕' || c.i === '🆘') {
+        const sug = suggestSource(c.d, c.p);
+        const line = sug ? '➕' + sug.str + ' ' + (c.d === 'g' ? 'troops' : 'ships') + ': ' + PN(sug.p) + ' → ' + PN(c.p) : (c.d === 'g' ? '🪖' : '🚀') + ' Need help at ' + PN(c.p);
+        let h = '<div class="rc col" data-c="' + c.id + '"><div class="rq" data-j="1">' + face(o, 36) + '<div><b>' + c.who + '</b> ' + c.i + '<div class="rl">' + line + '</div></div></div>';
+        if (UI.cardPick === c.id) h += '<div class="by">Send from:</div>' + srcList(c.d, c.p, sug) + '<div class="row"><button data-y="0">✖️ Cancel</button></div>';
+        else h += '<div class="row"><button data-y="1" class="yes" ' + (sug ? '' : 'disabled') + '>👍 Send' + (sug ? ' ' + sug.g.n : '') + '</button><button data-pick="1">📍 Other…</button><button data-y="0">✖️</button></div>';
+        return h + '</div>';
+      }
+      return '<div class="rc" data-c="' + c.id + '"><div class="rq" data-j="1">' + face(o, 36) + '<div><b>' + c.who + '</b><div>' + c.i + ' ' + c.text + '</div></div></div><button data-y="1" class="yes">👍 Send</button><button data-y="0">✖️</button></div>';
+    }).join('');
+    const c0 = cs.find(c => c.i === '➕' || c.i === '🆘');
+    if (c0) { const sug = suggestSource(c0.d, c0.p); V.mark = { to: c0.p, from: sug ? sug.p : -1 }; } else if (!UI.pickSend) V.mark = null;
   }
   $('cards').onclick = e => {
     const el = e.target.closest('[data-c]'); if (!el) return; const c = S.cards().find(c => c.id === +el.dataset.c); if (!c) return;
     const b = e.target.closest('button');
     if (!b) return jump(c.p, c.d);
+    if (b.dataset.send) { toast(sendForce(+b.dataset.send, +b.dataset.to, b.dataset.d)); S.answer(c.id, false); S.G.cards = S.G.cards.filter(x => x.id !== c.id); UI.cardPick = 0; cardKey = ''; refresh(); return; }
+    if (b.dataset.pick) { UI.cardPick = c.id; cardKey = ''; drawCards(); return; }
+    if ((c.i === '➕' || c.i === '🆘') && b.dataset.y === '1') { const sug = suggestSource(c.d, c.p); if (sug) toast(sendForce(sug.g.id, c.p, c.d)); S.G.cards = S.G.cards.filter(x => x.id !== c.id); cardKey = ''; refresh(); return; }
+    if (b.dataset.y === '0') UI.cardPick = 0;
     const r = S.answer(c.id, b.dataset.y === '1'); if (r) { toast(r); audio.pew(); }
-    refresh();
+    cardKey = ''; refresh();
   };
   const fq = [];
   function flashNext() {
@@ -558,7 +817,7 @@
     const f = fq.shift();
     el.className = f.k;
     el.innerHTML = (f.was ? '<div class="was">' + face(f.was, 48) + '<small>⚰️ ' + f.was.n + '</small></div><span>➜</span>' : '<span>🏅</span>') + '<div>' + face(f.now, 56) + '<b>' + f.now.n + '</b><small>' + f.text + '</small></div>';
-    el.onclick = () => { el.hidden = true; openPanel({ o: f.o }); };
+    el.onclick = () => { el.hidden = true; closePanel(); setForce(forceOf(S.off(f.o)).id); };
     el.hidden = false; clearTimeout(flashNext.h); flashNext.h = setTimeout(flashNext, 3200);
   }
   let lastFeed = 0;
@@ -568,13 +827,13 @@
     const f = $('feed');
     if (e.merge) { const el = f.querySelector('[data-e="' + e.merge.id + '"] em'); if (el) el.textContent = ' ×' + e.merge.n; return; }
     const now = performance.now();
-    if (e.imp < 2 && now - lastFeed < (e.imp ? 1500 : 3500)) return; // keep the feed calm at high speed
+    if (e.imp < 2 && now - lastFeed < (e.imp ? 3500 : 7000)) return; // keep the feed calm at high speed
     lastFeed = now;
     const el = document.createElement('div'); el.dataset.e = e.id;
     el.className = 'fe' + (e.imp ? ' imp' : ''); el.innerHTML = e.icon + ' <b>' + e.who + ':</b> ' + e.text + '<em></em>';
     el.onclick = () => e.p >= 0 && jump(e.p, e.d);
     f.prepend(el); const max = V.W < 700 ? (S.cards().length ? 1 : 2) : 4; while (f.children.length > max) f.lastChild.remove();
-    setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, e.imp ? 9000 : 6000);
+    setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, e.imp ? 10000 : 7000);
     if (e.imp > 1) audio.alarm();
   }
 

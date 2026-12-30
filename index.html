@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Orbit Command</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><circle cx='8' cy='8' r='6' fill='%233fa9ff'/></svg>">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head><body>
 <canvas id="cv"></canvas>
 <div id="hud" hidden>
@@ -13,11 +13,12 @@
     <div class="pill" id="sup"></div>
     <div class="sp"></div>
     <button id="bStats" title="War stats">📊<span>Stats</span></button>
-    <button id="bPause" title="Pause">⏸</button>
-    <button id="bSpeed" title="Speed">1×</button>
-    <button id="bMenu" title="Settings">⚙️<span>Settings</span></button>
+        <button id="bMenu" title="Settings">⚙️<span>Settings</span></button>
   </div>
-  <div id="masters"></div>
+  <div id="dock"><button id="bBuild" title="Build">🏗️<span>Build</span></button><button id="bOff" title="Officers">👮<span>Officers</span></button></div>
+  <div id="masters" hidden></div>
+  <div id="sit"><button id="sitH" title="Situation">📌 <span>Now</span> <i>▾</i></button><div id="sitB"></div></div>
+  <div id="pace"><button id="bPause" title="Pause">⏸</button><button data-s="0.25" title="Quarter speed">¼×</button><button data-s="0.5" title="Half speed">🐢½×</button><button data-s="1" title="Normal speed">1×</button><button data-s="2" title="Fast">2×</button></div>
   <div id="side"><div id="cards"></div><div id="feed"></div></div>
   <div id="flash" hidden></div>
   <div id="nav"><div id="navx">
@@ -29,7 +30,7 @@
     </div><button id="bNav" title="Views">🧭<span>View</span></button><button id="bHot" title="Next battle">🔥<span>Battle</span></button>
   </div>
   <div id="where"></div>
-  <div id="toast"></div><div id="hint" hidden></div>
+  <div id="tour" hidden><b></b><span></span><button class="tx">✕</button></div><div id="fsel" hidden></div><div id="ctx" hidden></div><div id="toast"></div><div id="hint" hidden></div>
   <div id="pop" class="sheet" hidden></div>
   <div id="choose" hidden></div>
   <div id="panel" hidden></div>
@@ -53,5 +54,5 @@
   <button id="bNew" class="big">🚀 Solo</button>
 </div></div>
 <div id="end" hidden><div class="card"><div id="endI"></div><h1 id="endT"></h1><p id="endS"></p><button id="bAgain" class="big pri">🔁 Again</button></div></div>
-<script src="js/world.js?v=15"></script><script src="js/brain.js?v=15"></script><script src="js/audio.js?v=15"></script><script src="js/sim.js?v=15"></script><script src="js/render.js?v=15"></script><script src="js/ui.js?v=15"></script>
+<script src="js/world.js?v=16"></script><script src="js/brain.js?v=16"></script><script src="js/audio.js?v=16"></script><script src="js/sim.js?v=16"></script><script src="js/render.js?v=16"></script><script src="js/ui.js?v=16"></script>
 </body></html>
