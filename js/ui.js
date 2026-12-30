@@ -194,7 +194,7 @@
   };
   // swallow the synthetic click that follows a touch which just opened a popup under the finger
   let guard = 0;
-  $('hud').addEventListener('click', e => { if (performance.now() < guard) { guard = 0; e.stopPropagation(); e.preventDefault(); } }, true);
+  $('hud').addEventListener('click', e => { if (performance.now() < guard) { guard = 0; if (e.target.closest && e.target.closest('#pop,#choose,#panel')) { e.stopPropagation(); e.preventDefault(); } } }, true);
   $('hud').addEventListener('pointerdown', () => { guard = 0; }, true);
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
   window.addEventListener('keydown', e => { if (!UI.run) return; if (e.key === ' ') { e.preventDefault(); $('bPause').click(); } if (e.key === 'Escape') closeAll(); if (e.key === '+' || e.key === '=') V.step(1); if (e.key === '-') V.step(-1); if (e.key === 'Enter' && UI.tool) confirm(); });
@@ -300,7 +300,7 @@
       if (b.dataset.d) { o.d = b.dataset.d; o.who = 0; return orderPop(o, sx, sy); }
       if (b.dataset.w) { o.who = +b.dataset.w; return orderPop(o, sx, sy); }
       if (k === 'x') return closePop();
-      if (k === 'probe') { if (S.probe(0, o.p)) { toast('🔭 Probe launched to ' + PN(o.p)); audio.pew(); } else toast('💰 Not enough credits'); return orderPop(o, sx, sy); }
+      if (k === 'probe') { if (S.probe(0, o.p)) { toast('🔭 Probe launched to ' + PN(o.p)); audio.pew(); closePop(); } else { toast('💰 Not enough credits'); return orderPop(o, sx, sy); } return; }
       if (k === 'prio') { o.prio = o.prio > 1 ? 1 : 2; toast(o.prio > 1 ? '⭐ Priority: two officers' : '⭐ Normal priority'); return orderPop(o, sx, sy); }
       if (k === 'whole') { o.x = o.y = null; o.gal = 1; return orderPop(o, sx, sy); }
       if (k === 'goS' || k === 'goG') { const pp = o.p; closePop(); return V.go(pp, k === 'goS' ? 's' : 'g'); }
@@ -466,7 +466,7 @@
   }
   const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
   $('panel').onclick = e => {
-    const el = e.target.closest('[data-a],[data-o],[data-j],[data-r],[data-u],[data-p],[data-t]'); if (!el) return; hold = false; const a = el.dataset.a;
+    const el = e.target.closest('[data-a],[data-tab],[data-o],[data-j],[data-r],[data-u],[data-p],[data-t]'); if (!el) return; hold = false; const a = el.dataset.a;
     if (a === 'x') return closePanel();
     if (el.dataset.tab) { UI.panel.tab = el.dataset.tab; panelHTML = ''; $('panel').scrollTop = 0; drawPanel(); return; }
     if (a === 'help') { S.G.hint = 0; UI.hintOff = false; try { localStorage.removeItem('orbit-hint-off'); } catch (e) {} closePanel(); refresh(); return; }
