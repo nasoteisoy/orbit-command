@@ -71,7 +71,9 @@ window.OC = window.OC || {};
     const r = OC.rng(p.seed * 17 + 3), bio = OC.BIO[p.biome], kind = bio.kind;
     const n = bio.posts[0] + Math.floor(r() * (bio.posts[1] - bio.posts[0] + 1));
     const flip = r() < 0.5 ? 1 : -1, spin = r() < 0.5;
-    const mir = (x, y) => [-x, spin ? -y : y];
+    // about half the worlds are mirrored; the rest keep fair distances but a different shape on each side
+    const asym = r() < 0.55, tilt = (r() - 0.5) * 0.5, sq = 0.86 + r() * 0.28;
+    const mir = asym ? (x, y) => { const a = Math.atan2(y, -x) + tilt, d = Math.hypot(x, y); return [Math.cos(a) * d * sq, Math.sin(a) * d / sq]; } : (x, y) => [-x, spin ? -y : y];
     const mid = n - 2, pairs = mid >> 1, odd = mid & 1;
     const rocks = [], chokes = [], groves = [], hills = [];
     const rock = (x, y, rr, k) => { rocks.push({ x, y, r: rr, k }); if (Math.abs(x) > 1) { const [a, b] = mir(x, y); rocks.push({ x: a, y: b, r: rr, k }); } };
@@ -93,7 +95,7 @@ window.OC = window.OC || {};
       for (const g of gaps) chokes.push({ x: bx(g), y: g, w: half });
     }
     const pts = [];
-    const hy = (r() - 0.5) * 160, hx = -250;
+    const hy = (r() - 0.5) * 160, hx = -470;
     const ok = (x, y) => Math.hypot(x, y) < 640 && OC.dist(x, y, hx, hy) > 260 && pts.every(q => OC.dist(x, y, q[0], q[1]) > 270);
     if (barrier) {
       // posts sit on the crossings, the rest guard the flanks
@@ -161,15 +163,26 @@ window.OC = window.OC || {};
       const bios = ['desert', 'jungle', 'rock', 'ice', 'terra'].sort(() => r() - 0.5);
       const set = (i, b, u, v) => { const p = OC.PLANETS[i]; p.name = name(); p.seed = 1 + (r() * 99999 | 0); p.u = u; p.v = v; if (b) { p.biome = b; [p.ti, p.tn, p.tr] = BTR[b]; } };
       const j = a => (r() - 0.5) * a;
-      const u1 = 0.5 + r() * 0.12, v1 = 0.75 + r() * 0.3, v2 = 0.75 + r() * 0.3, v3 = 1.15 + r() * 0.2, c = j(0.3);
-      set(0, null, -1, j(0.5)); set(8, null, 1, j(0.5));
-      set(1, bios[0], -u1, -v1); set(6, bios[0], u1, -v1);
-      set(2, bios[1], -u1 + j(0.08), v2); set(7, bios[1], u1 + j(0.08), v2);
-      set(3, bios[2], 0, c); set(4, bios[3], j(0.1), -v3); set(5, bios[4], j(0.1), v3);
-      const drop = (a, b) => OC.LANES = OC.LANES.filter(l => !(l[0] === a && l[1] === b));
-      const v = r() * 3 | 0;
-      if (v === 1) { drop(1, 3); drop(3, 6); }
-      if (v === 2) { drop(2, 3); drop(3, 7); }
+      // skeletons: each keeps the nine roles (0 blue capital, 1-2 blue colonies, 3-5 contested, 6-7 red colonies, 8 red capital)
+      // but changes where they sit and which lanes join them. Sides stay mirrored in role so the start is fair.
+      const SK = [
+        { n: 'diamond', pos: [[-1, 0], [-0.55, -0.9], [-0.55, 0.9], [0, 0], [0, -1.25], [0, 1.25], [0.55, -0.9], [0.55, 0.9], [1, 0]], lanes: CLANES },
+        { n: 'ladder', pos: [[-1.05, -0.5], [-0.6, -0.55], [-0.62, 0.6], [-0.05, 0.05], [0.0, -1.2], [-0.02, 1.25], [0.6, -0.55], [0.62, 0.6], [1.05, 0.5]], lanes: [[0, 1], [0, 2], [1, 2], [1, 4], [1, 3], [2, 5], [2, 3], [3, 4], [3, 5], [4, 6], [6, 7], [5, 7], [3, 6], [3, 7], [6, 8], [7, 8]] },
+        { n: 'cross', pos: [[-1, 0], [-0.5, -0.55], [-0.5, 0.55], [0, 0], [-0.12, -1.3], [0.12, 1.3], [0.5, -0.55], [0.5, 0.55], [1, 0]], lanes: [[0, 1], [0, 2], [1, 3], [2, 3], [1, 4], [2, 5], [4, 5], [3, 6], [3, 7], [6, 7], [4, 6], [5, 7], [6, 8], [7, 8], [3, 4], [3, 5]] },
+        { n: 'ring', pos: [[-1.0, 0.1], [-0.62, -0.8], [-0.62, 0.85], [0, -0.35], [0.02, 0.75], [0, -1.35], [0.62, -0.8], [0.62, 0.85], [1.0, -0.1]], lanes: [[0, 1], [0, 2], [1, 5], [2, 4], [5, 6], [4, 7], [1, 3], [2, 3], [3, 6], [3, 7], [6, 8], [7, 8], [4, 3]] },
+        { n: 'corridor', pos: [[-1.1, 0], [-0.7, -0.35], [-0.66, 0.45], [-0.2, 0.05], [0.22, -0.1], [0, 1.2], [0.68, -0.4], [0.7, 0.42], [1.1, 0]], lanes: [[0, 1], [0, 2], [1, 3], [2, 3], [1, 2], [3, 4], [3, 5], [4, 5], [4, 6], [4, 7], [6, 7], [5, 7], [6, 8], [7, 8]] },
+        { n: 'split', pos: [[-1, 0], [-0.45, -1.0], [-0.45, 1.0], [0, -0.55], [0, 0.55], [0, 0], [0.45, -1.0], [0.45, 1.0], [1, 0]], lanes: [[0, 1], [0, 2], [1, 3], [2, 4], [1, 5], [2, 5], [3, 4], [3, 6], [4, 7], [5, 6], [5, 7], [6, 8], [7, 8], [3, 5], [4, 5]] },
+      ];
+      const sk = SK[Math.floor(r() * SK.length)];
+      OC.skeleton = sk.n;
+      const flipV = r() < 0.5 ? -1 : 1, stretch = 0.9 + r() * 0.25;
+      sk.pos.forEach(([u, v], i) => {
+        const home = i === 0 || i === 8;
+        set(i, home ? null : bios[i % bios.length], u * stretch + j(home ? 0.04 : 0.1), v * flipV + j(0.12));
+      });
+      OC.LANES = sk.lanes.map(l => l.slice());
+      // sometimes open one extra cross lane, mirrored in role, so routes differ between seeds of one skeleton
+      if (r() < 0.4) { const extra = [[[1, 5], [2, 4]], [[4, 7], [5, 6]], [[1, 6], [2, 7]]][Math.floor(r() * 3)]; for (const [a, b] of extra) if (!OC.LANES.some(l => (l[0] === a && l[1] === b) || (l[0] === b && l[1] === a))) OC.LANES.push([a, b]); }
     }
     OC.ADJ = OC.PLANETS.map(() => []);
     for (const [a, b] of OC.LANES) { OC.ADJ[a].push(b); OC.ADJ[b].push(a); }

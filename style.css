@@ -110,3 +110,9 @@ h1{margin:8px 0 14px;font-size:28px;letter-spacing:.04em}
 #flash>div{display:flex;flex-direction:column;align-items:center;gap:3px}#flash svg{border-radius:10px}#flash>span{font-size:26px}
 #flash .was svg{filter:grayscale(1) brightness(.6)}#flash small{color:#ffd166}
 @keyframes pop{from{transform:translate(-50%,-50%) scale(.6);opacity:0;box-shadow:0 0 60px #ffd166}}
+
+.sr{font-size:11px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.sitrep{font-size:15px;line-height:1.5}
+.tn.pup{box-shadow:0 0 0 2px #7dffb0, 0 0 12px #7dffb0;}
+.tn.pdn{box-shadow:0 0 0 2px #ffd166, 0 0 12px #ffd166;}
+#bHot b{font-size:11px;margin-left:1px}

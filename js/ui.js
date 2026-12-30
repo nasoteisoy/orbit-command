@@ -280,11 +280,35 @@
   function openPanel(pn) { closePop(); setTool(null); UI.panel = pn; V.selO = pn.o || 0; $('panel').hidden = false; $('panel').scrollTop = 0; hold = false; drawPanel(); }
   UI.openPanel = openPanel;
   const hpBar = f => '<div class="hp"><i style="width:' + Math.round(f * 100) + '%;background:' + (f > 0.6 ? '#4dffa0' : f > 0.35 ? '#ffd166' : '#ff5d6c') + '"></i></div>';
+  // one clean icon sitrep: each front with a trend arrow, then the top request
+  function sitrepShort(o) {
+    const r = o.rep; if (!r) return '';
+    const F = Object.values(r.fronts).filter(f => f.threat > 0.3).sort((a, b) => b.threat - a.threat).slice(0, 3);
+    const q = r.req[0];
+    return (F.length ? F.map(f => '⚔️' + PN(f.p).slice(0, 6)).join(' ') : '😌') + (q ? ' ' + q.i : '');
+  }
+  function sitrep(o) {
+    const r = o.rep, G = S.G;
+    const F = Object.values(r.fronts).filter(f => f.str > 0.3 || f.threat > 0.3).sort((a, b) => (b.threat + b.str) - (a.threat + a.str)).slice(0, 4);
+    o.trend = o.trend || {};
+    const parts = F.map(f => {
+      const ratio = f.str / Math.max(0.5, f.threat);
+      const prev = o.trend[f.p];
+      let arrow = '➡️';
+      if (prev && G.t - prev.t > 20) { arrow = ratio > prev.r * 1.12 ? '⬆️' : ratio < prev.r * 0.88 ? '⬇️' : '➡️'; o.trend[f.p] = { r: ratio, t: G.t }; }
+      else if (!prev) o.trend[f.p] = { r: ratio, t: G.t };
+      const st = f.threat > 0.3 ? '⚔️' : ST[f.st][0];
+      return st + PN(f.p) + ' ' + arrow;
+    });
+    const q = r.req[0];
+    return (parts.length ? parts.join(' · ') : '😌 All quiet') + (q ? ' · ' + q.i + ' ' + PN(q.p) : '');
+  }
   function summary(o) {
     const r = o.rep, F = Object.values(r.fronts).filter(f => f.threat > 0.3);
     if (!r.n) return 'We have nothing left, sir.';
     const unit = o.d === 'g' ? 'troops' : 'ships';
     if (o.l === 0) {
+      return sitrep(o);
       if (!F.length) return 'All quiet. ' + r.n + ' ' + unit + ' ready.';
       F.sort((a, b) => a.str / a.threat - b.str / b.threat);
       const w = F[0], best = F[F.length - 1];
@@ -308,17 +332,24 @@
       const o = S.off(pn.o), r = o.rep; if (!r) return;
       const chain = []; for (let q = S.off(o.up); q; q = S.off(q.up)) chain.unshift(q);
       h += '<div style="display:flex;align-items:center;gap:4px;margin-bottom:6px">' + chain.map(q => '<span class="crumb" data-o="' + q.id + '">' + q.n + ' ›</span>').join(' ') + X + '</div>';
-      h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + (S.rank(o) ? ' <span style="color:#ffd166">' + '★'.repeat(S.rank(o)) + '</span>' : '') + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', S.ord(o.num) + (o.d === 'g' ? ' company' : ' wing')][o.l] + '</div></div></div>';
-      h += '<div class="say">“' + summary(o) + '”</div>';
+      const tr = S.trait(o);
+      h += '<div class="hd">' + face(o, 52) + '<div><div class="n">' + S.title(o) + ' <span title="' + tr.n + '">' + tr.i + '</span>' + (S.rank(o) ? ' <span style="color:#ffd166">' + '★'.repeat(S.rank(o)) + '</span>' : '') + '</div><div class="w">' + ST[r.st].join(' ') + ' · ' + ['Galaxy command', o.d === 'g' ? 'Planet command' : 'Fleet command', S.ord(o.num) + (o.d === 'g' ? ' company' : ' wing')][o.l] + '</div></div></div>';
+      h += '<div class="say' + (o.l === 0 ? ' sitrep' : '') + '">' + (o.l === 0 ? '' : '“') + summary(o) + (o.l === 0 ? '' : '”') + '</div>';
       h += '<div class="stats"><div>' + r.n + '<small>' + (o.d === 'g' ? 'Units' : 'Ships') + '</small></div><div>' + Math.round(r.pct * 100) + '%<small>Health</small></div><div class="r">' + (o.l < 2 && r.en ? '~' : '') + r.en + '<small>' + (o.l < 2 && r.en ? '⏱' + S.age(r.age) : 'Enemy') + '</small></div><div>' + r.lost + '<small>Lost</small></div></div>';
       if (o.l < 2) h += '<div class="row chips">' + ['🐢 Cautious', '⚖️ Balanced', '🔥 Aggressive'].map((n, i) => '<button style="flex:1" data-p="' + i + '" class="' + (S.stance(o) === i ? 'on' : '') + '">' + n + '</button>').join('') + '</div>';
+      if (o.l === 2 && S.canPromote(o)) h += '<div class="row"><button data-a="promote">⬆️ New command</button></div>';
+      if (o.l === 1) {
+        const others = S.kids(S.master(0, o.d)).filter(k => S.canMerge(o, k));
+        if (others.length) h += '<div class="row"><button data-a="merge" class="' + (pn.merge ? 'on' : '') + '">🔗 Merge</button></div>';
+        if (pn.merge) h += '<div class="row chips">' + others.map(k => '<button style="flex:1" data-m="' + k.id + '">🔗 ' + S.trait(k).i + ' ' + k.n + '</button>').join('') + '</div>';
+      }
       if (o.l === 1) { const on = S.G.dest[o.d] === o.id; h += '<div class="row"><button data-a="dest" class="' + (on ? 'on' : '') + '">📥 ' + (on ? 'Getting all new ' + (o.d === 'g' ? 'troops' : 'ships') + ' ✓' : 'Send new ' + (o.d === 'g' ? 'troops' : 'ships') + ' here') + '</button></div>'; }
       if (r.req.length) h += '<div class="sec">Requests</div>' + r.req.slice(0, 4).map((q, i) => '<div class="it"><span>' + q.i + '</span><div class="g" data-j="' + q.p + ',' + q.d + '">' + q.text + '</div><button class="go" data-r="' + i + '">👍 Send</button></div>').join('');
       if (o.l === 0) {
         const F = Object.values(r.fronts).sort((a, b) => b.threat - a.threat);
         h += '<div class="sec">Fronts · strength</div>' + F.map(f => '<div class="it" data-j="' + f.p + ',' + o.d + '"><span>' + ST[f.st][0] + '</span><div class="g">' + PN(f.p) + ' <small style="display:inline"><b class="b">' + Math.round(f.str) + '</b>' + (f.unk ? ' vs <b class="r">?</b>' : f.threat > 0.3 ? ' vs <b class="r">~' + Math.round(f.threat) + '</b> · ⏱' + S.age(f.age) : '') + '</small>' + (f.threat > 0.3 ? '<div class="vs"><i style="width:' + Math.round(100 * f.str / (f.str + f.threat)) + '%"></i></div>' : '') + '</div>🔍</div>').join('');
       }
-      if (o.l < 2) h += '<div class="sec">Under command</div>' + S.kids(o).filter(k => k.rep).map(k => { const t = k.tasks[0]; return '<div class="it" data-o="' + k.id + '">' + face(k, 34) + '<div class="g">' + S.title(k) + (S.rank(k) ? ' ★' + S.rank(k) : '') + ' · ' + k.rep.n + (k.l === 1 ? ' ' + ['🐢', '⚖️', '🔥'][S.stance(k)] + (S.G.dest[k.d] === k.id ? '📥' : '') : '') + '<small>' + (t && k.rep.n ? OC.TASK_I[t.k] + ' ' + (o.l === 0 ? PN(t.p) + ' — ' + t.why + (k.rep.en ? ' · ~' + k.rep.en + ' enemy' : '') : t.label) : 'Rebuilding') + '</small>' + hpBar(k.rep.pct) + '</div><span>' + ST[k.rep.st][0] + '</span>›</div>'; }).join('');
+      if (o.l < 2) h += '<div class="sec">Under command</div>' + S.kids(o).filter(k => k.rep).map(k => { const t = k.tasks[0]; return '<div class="it" data-o="' + k.id + '">' + face(k, 34) + '<div class="g">' + S.title(k) + ' ' + S.trait(k).i + (S.rank(k) ? ' ★' + S.rank(k) : '') + ' · ' + k.rep.n + (k.l === 1 ? ' ' + ['🐢', '⚖️', '🔥'][S.stance(k)] + (S.G.dest[k.d] === k.id ? '📥' : '') : '') + '<small>' + (t && k.rep.n ? OC.TASK_I[t.k] + ' ' + (o.l === 0 ? PN(t.p) + ' — ' + t.why + (k.rep.en ? ' · ~' + k.rep.en + ' enemy' : '') : t.label) : 'Rebuilding') + '</small>' + hpBar(k.rep.pct) + '</div><span>' + ST[k.rep.st][0] + '</span>›</div>'; }).join('');
       if (o.l > 0 && r.n) h += '<div class="row"><button data-j="' + S.where(o) + ',' + o.d + ',' + o.id + '">🔍 Go to ' + o.n + '</button></div>';
       if (o.plan && o.plan.alts.length && r.n) h += '<div class="sec">⚖️ Plan chosen</div>' + o.plan.alts.map((a, i) => '<div class="alt ' + (i ? '' : 'w') + '"><span>' + (i ? '' : '✓ ') + a.split.filter(q => q.n).map(q => q.n + '× ' + OC.TASK_I[q.k] + ' ' + q.label).join(' · ') + '</span><b>' + Math.round(a.score * 100) + '</b></div>').join('');
       if (o.log && o.log.length) h += '<div class="sec">Recent</div>' + o.log.slice().reverse().slice(0, 4).map(e => '<div class="alt"><span>' + e.icon + ' ' + e.text + '</span><span>' + clock(e.t) + '</span></div>').join('');
@@ -327,7 +358,8 @@
   }
   function node(o) {
     const r = o.rep; if (!r || (o.l === 2 && !r.n)) return ''; const t = o.tasks[0];
-    return '<div class="tb"><div class="tn" data-o="' + o.id + '">' + (o.l ? '' : domI(o.d) + ' ') + '<b>' + S.title(o) + '</b> ' + ST[r.st][0] + (o.l < 2 ? ['🐢', '⚖️', '🔥'][S.stance(o)] : '') + ' <span class="b">' + r.n + '</span>' + (t && o.l ? ' <small>' + OC.TASK_I[t.k] + ' ' + (o.l === 1 ? PN(t.p) : t.label) + '</small>' : '') + '</div>' + (o.l < 2 ? S.kids(o).map(node).join('') : '') + '</div>';
+    const pu = (S.G.pulses || []).filter(q => (q.a === o.id || q.b === o.id) && S.G.t - q.t < 6).pop();
+    return '<div class="tb"><div class="tn' + (pu ? (pu.k === 'up' ? ' pup' : ' pdn') : '') + '" data-o="' + o.id + '">' + (pu ? (pu.k === 'up' ? '⬆ ' : '⬇ ') : '') + (o.l ? '' : domI(o.d) + ' ') + '<b>' + S.title(o) + '</b> ' + ST[r.st][0] + (o.l < 2 ? ['🐢', '⚖️', '🔥'][S.stance(o)] : '') + ' <span class="b">' + r.n + '</span>' + (t && o.l ? ' <small>' + OC.TASK_I[t.k] + ' ' + (o.l === 1 ? PN(t.p) : t.label) + '</small>' : '') + '</div>' + (o.l < 2 ? S.kids(o).map(node).join('') : '') + '</div>';
   }
   const clock = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
   $('panel').onclick = e => {
@@ -342,6 +374,9 @@
     if (el.dataset.p) S.setStance(S.off(UI.panel.o), +el.dataset.p);
     if (el.dataset.t) { S.cancel(+el.dataset.t); toast('✕ Order cancelled'); }
     if (a === 'dest') { const o = S.off(UI.panel.o), on = S.G.dest[o.d] === o.id; S.setDest(o.d, on ? 0 : o.id); toast(on ? '🧠 New units go where needed' : '📥 New units join ' + S.title(o)); }
+    if (a === 'promote') { const r = S.promote(UI.panel.o); if (r) { toast(r); audio.alarm(); } }
+    if (a === 'merge') { UI.panel.merge = UI.panel.merge ? 0 : 1; }
+    if (el.dataset.m) { const r = S.merge(UI.panel.o, +el.dataset.m); if (r) { toast(r); audio.alarm(); } UI.panel.merge = 0; }
     if (el.dataset.o) return openPanel({ o: +el.dataset.o });
     if (el.dataset.r) {
       const q = S.off(UI.panel.o).rep.req[+el.dataset.r];
@@ -370,6 +405,8 @@
     $('own').innerHTML = '🪐 <span class="b">' + n(0) + '</span>·<span class="r">' + n(1) + '</span> <small style="color:#c8d4ee">📦' + Math.round(S.used(0)) + '/' + S.cap(0) + '</small>';
     $('bPause').textContent = UI.paused ? '▶' : '⏸'; $('bPause').classList.toggle('on', UI.paused);
     $('bSpeed').textContent = G.speed + '×';
+    const nb = G.planets.filter((_, i) => (S.force(i, 'g', 0) > 0.5 && S.force(i, 'g', 1) > 0.5) || (S.force(i, 's', 0) > 0.5 && S.force(i, 's', 1) > 0.5)).length;
+    if ($('bHot').dataset.n !== String(nb)) { $('bHot').dataset.n = nb; $('bHot').innerHTML = '🔥' + (nb ? '<b>' + nb + '</b>' : ''); }
     const L = V.layer(V.tg.z);
     $('bGal').classList.toggle('on', L === 'gal'); $('bOrb').classList.toggle('on', L === 's'); $('bGnd').classList.toggle('on', L === 'g');
     if (UI.tool && (L !== B[UI.tool].dom) && !V.fly) setTool(null);
@@ -379,7 +416,7 @@
     for (const d of ['g', 's']) {
       const o = S.master(0, d), r = o.rep; if (!r) continue;
       const F = Object.values(r.fronts).filter(f => f.threat > 0.3).length;
-      h += '<div class="mcard ' + (r.req.some(q => q.i === '🆘') ? 'alert' : '') + '" data-o="' + o.id + '"><div class="t">' + domI(d) + ' ' + S.title(o) + '</div><div class="s"><span>' + ST[r.st][0] + '</span><span class="b">■' + r.n + '</span><span>🔥' + F + '</span>' + (r.en ? '<span class="r">~' + r.en + '</span>' : '') + (r.req.length ? '<span>❗' + r.req.length + '</span>' : '') + '</div>' + hpBar(r.pct) + '</div>';
+      h += '<div class="mcard ' + (r.req.some(q => q.i === '🆘') ? 'alert' : '') + '" data-o="' + o.id + '"><div class="t">' + domI(d) + ' ' + S.title(o) + '</div><div class="s"><span>' + ST[r.st][0] + '</span><span class="b">■' + r.n + '</span><span>🔥' + F + '</span>' + (r.en ? '<span class="r">~' + r.en + '</span>' : '') + (r.req.length ? '<span>❗' + r.req.length + '</span>' : '') + '</div><div class="sr">' + sitrepShort(o) + '</div>' + hpBar(r.pct) + '</div>';
     }
     if (h !== mHTML) { mHTML = h; $('masters').innerHTML = h; }
     drawBar(); drawCards(); hints();

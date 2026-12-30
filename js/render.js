@@ -205,8 +205,8 @@
     if (galA > 0.02) {
       // territory glow and the war front
       const mids = [];
-      G.planets.forEach((pl, i) => { if (pl.own < 0) return; const [x, y] = V.toS(OC.pos[i].x, OC.pos[i].y); blit(COL[pl.own], x, y, 5200 * V.cam.z, 0.22 * galA); });
-      const side = i => { const pl = G.planets[i]; if (pl.own >= 0) return pl.own; const c = pl.spots.reduce((s, q) => s + q.c, 0); return c > 0.5 ? 0 : c < -0.5 ? 1 : -1; };
+      G.planets.forEach((pl, i) => { const ow = S.knownOwn(i); if (ow < 0) return; const [x, y] = V.toS(OC.pos[i].x, OC.pos[i].y); blit(COL[ow], x, y, 5200 * V.cam.z, 0.22 * galA); });
+      const side = i => { const pl = G.planets[i], ko = S.knownOwn(i); if (ko >= 0) return ko; if (pl.own >= 0 && ko !== pl.own) return -1; const c = pl.spots.reduce((s, q) => s + q.c, 0); return c > 0.5 ? 0 : c < -0.5 ? 1 : -1; };
       for (const [i, j] of OC.LANES) { const A = side(i), Bs = side(j); if (A >= 0 && Bs >= 0 && A !== Bs) mids.push(V.toS((OC.pos[i].x + OC.pos[j].x) / 2, (OC.pos[i].y + OC.pos[j].y) / 2)); }
       G.planets.forEach((pl, i) => { if (side(i) < 0) mids.push(V.toS(OC.pos[i].x, OC.pos[i].y)); });
       if (mids.length > 1) {
@@ -218,7 +218,7 @@
     }
     for (const [i, j] of OC.LANES) {
       const [x0, y0] = V.toS(OC.pos[i].x, OC.pos[i].y), [x1, y1] = V.toS(OC.pos[j].x, OC.pos[j].y);
-      const o0 = G.planets[i].own, o1 = G.planets[j].own;
+      const o0 = S.knownOwn(i), o1 = S.knownOwn(j);
       const c = o0 === o1 && o0 >= 0 ? COL[o0] : '#8fa3c8';
       g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1);
       g.globalAlpha = 0.12 * a; g.strokeStyle = c; g.lineWidth = 7; g.stroke();
@@ -281,7 +281,8 @@
 
     if (det > 0.01 && gnd < 0.99) {
       g.globalAlpha = det * (1 - gnd);
-      for (const b of C.b[p]) if (B[b.t].dom === 's') drawStation(b, X(b.x), Y(b.y), z);
+      for (const b of C.b[p]) if (B[b.t].dom === 's' && S.bldVis(b) === 2) drawStation(b, X(b.x), Y(b.y), z);
+      drawGhostBlds(p, 's', X, Y, z, det * (1 - gnd));
       drawOrders(p, 's', X, Y, z);
       ghosts(p, 's', X, Y, z);
       for (const u of C.s[p]) if (S.sees(p, 's', u)) drawShip(u, X(ix(u)), Y(iy(u)), z);
@@ -315,9 +316,9 @@
     }
     // ownership ring in thirds = key spots
     const seg = 6.2832 / pl.spots.length;
-    pl.spots.forEach((q, i) => { g.strokeStyle = col(q.own); g.lineWidth = 3.5; g.beginPath(); const s0 = Math.PI - seg / 2 + i * seg; g.arc(sx, sy, ring, s0 + 0.1, s0 + seg - 0.1); g.stroke(); });
+    pl.spots.forEach((q, i) => { g.strokeStyle = col(S.knownSpot(p, i)); g.lineWidth = 3.5; g.beginPath(); const s0 = Math.PI - seg / 2 + i * seg; g.arc(sx, sy, ring, s0 + 0.1, s0 + seg - 0.1); g.stroke(); });
     if (V.sel && V.sel.p === p) { g.strokeStyle = '#ffd166'; g.lineWidth = 2; circ(sx, sy, ring + 6); g.stroke(); }
-    text((OC.PLANETS[p].tr === 'cap' ? '👑 ' : '') + OC.PLANETS[p].name, sx, sy - ring - 11, 12, pl.own < 0 ? '#d5dbe6' : LT[pl.own]);
+    text((OC.PLANETS[p].tr === 'cap' ? '👑 ' : '') + OC.PLANETS[p].name, sx, sy - ring - 11, 12, S.knownOwn(p) < 0 ? '#d5dbe6' : LT[S.knownOwn(p)]);
     let y = sy + ring + 12;
     for (const d of ['g', 's']) if (pair(p, d, sx, y, a)) y += 20;
     fogNote(p, 'g', sx, y - 2, a);
@@ -325,7 +326,15 @@
     const ts = G.tasks.filter(t => t.s === 0 && t.p === p);
     ts.forEach((t, i) => emoji(OC.TASK_I[t.k], sx + ring + 10, sy - 8 + i * 16, 13));
     if (ts.some(t => t.prio > 1)) emoji('⭐', sx + ring + 24, sy - 8, 10);
-    if (contested) emoji('💥', sx - ring - 10, sy - 4, 13);
+    if (contested) {
+      const nb = C.g[p].filter(u => u.s ? S.sees(p, 'g', u) : true).length + C.s[p].filter(u => u.s ? S.sees(p, 's', u) : true).length;
+      emoji('⚔️', sx - ring - 12, sy - 6, 13);
+      if (nb) text(String(nb), sx - ring - 12, sy + 9, 10, '#ffd9a0');
+      // smoke
+      g.globalAlpha = a * 0.35; g.fillStyle = '#555';
+      for (let i = 0; i < 3; i++) { const k = (V.time * 0.4 + i * 0.33 + p * 0.17) % 1; circ(sx + Math.sin(p + i) * rp * 0.4, sy - rp * 0.2 - k * 26, 3 + k * 7); g.fill(); }
+      g.globalAlpha = a;
+    }
     if (pl.intel && pl.intel[0] > G.t) emoji('🎯', sx - ring - 10, sy + 12, 12);
     if (S.probing(p)) emoji('👁️', sx - ring - 10, sy + 12, 12);
     g.globalAlpha = 1;
@@ -355,6 +364,21 @@
     }
   }
 
+  // remembered enemy buildings, drawn faded where they were last seen
+  function drawGhostBlds(p, d, X, Y, z, A) {
+    const list = S.ghostBlds(p); if (!list.length) return;
+    const a0 = g.globalAlpha;
+    for (const k of list) {
+      if (B[k.t].dom !== d || k.t === 'road') continue;
+      const x = X(k.x), y = Y(k.y), sz = Math.max(6, (B[k.t].size || 2) * OC.CELL * z);
+      g.globalAlpha = a0 * A * 0.38;
+      g.strokeStyle = LT[k.s]; g.lineWidth = 1.5; g.setLineDash([4, 3]);
+      g.strokeRect(x - sz / 2, y - sz / 2, sz, sz); g.setLineDash([]);
+      if (sz > 14) emoji(B[k.t].icon, x, y, Math.min(sz * 0.5, 22));
+    }
+    g.globalAlpha = a0;
+  }
+
   // ---------- ground ----------
   function drawGround(p, X, Y, z, A) {
     const G = S.G, C = S.cache(), pl = G.planets[p], cs = OC.CELL * z;
@@ -364,22 +388,24 @@
       for (let i = 0; i <= OC.GN; i++) { const v = -h + i * OC.CELL; if (Math.abs(v) > OC.BUILD_R) continue; const w = Math.sqrt(OC.BUILD_R ** 2 - v * v); g.moveTo(X(v), Y(-w)); g.lineTo(X(v), Y(w)); g.moveTo(X(-w), Y(v)); g.lineTo(X(w), Y(v)); }
       g.stroke(); g.strokeStyle = 'rgba(255,255,255,0.4)'; circ(X(0), Y(0), OC.BUILD_R * z); g.stroke();
     }
-    for (const b of C.b[p]) if (b.t === 'road') {
+    for (const b of C.b[p]) if (b.t === 'road' && S.bldVis(b) === 2) {
       g.globalAlpha = A * (0.3 + 0.7 * b.pr); const x = X(b.x), y = Y(b.y);
       g.fillStyle = '#4a4d55'; g.fillRect(x - cs * 0.36, y - cs * 0.36, cs * 0.72, cs * 0.72);
       for (const [i, j] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { const n = C.grid[p].get((b.cx + i) * 100 + b.cy + j); if (n && (n.t === 'road' || !B[n.t].line)) { g.fillStyle = '#4a4d55'; g.fillRect(Math.min(x, x + i * cs / 2) - (i ? 0 : cs * 0.36), Math.min(y, y + j * cs / 2) - (j ? 0 : cs * 0.36), i ? cs / 2 + 0.5 : cs * 0.72, j ? cs / 2 + 0.5 : cs * 0.72); if (i + j > 0 && cs > 14) { g.fillStyle = 'rgba(255,230,150,0.5)'; g.fillRect(x + i * cs * 0.3 - 1, y + j * cs * 0.3 - 1, i ? cs * 0.4 : 2, j ? cs * 0.4 : 2); } } }
     }
     g.globalAlpha = A;
     for (const q of pl.spots) {
+      const ko = S.knownSpot(p, pl.spots.indexOf(q));
       const x = X(q.x), y = Y(q.y), r = OC.POST_R * z;
-      g.fillStyle = col(q.own) + '22'; circ(x, y, r); g.fill();
-      g.strokeStyle = col(q.own); g.lineWidth = 1.5; g.setLineDash([6, 6]); g.stroke(); g.setLineDash([]);
+      g.fillStyle = col(ko) + '22'; circ(x, y, r); g.fill();
+      g.strokeStyle = col(ko); g.lineWidth = 1.5; g.setLineDash([6, 6]); g.stroke(); g.setLineDash([]);
       if (Math.abs(q.c) > 0.02) { g.strokeStyle = COL[q.c > 0 ? 0 : 1]; g.lineWidth = 4; g.beginPath(); g.arc(x, y, r, -1.5708, -1.5708 + 6.283 * Math.abs(q.c)); g.stroke(); }
       emoji('🚩', x, y, clamp(36 * z, 11, 20));
       if (z > V.zGnd * 1.4) text(q.n, x, y - r - 9, 11, '#e8eefc');
     }
     drawFront(p, X, Y, z);
-    for (const b of C.b[p]) if (B[b.t].dom === 'g' && b.t !== 'road') drawBld(b, X(b.x), Y(b.y), z, A);
+    for (const b of C.b[p]) if (B[b.t].dom === 'g' && b.t !== 'road' && S.bldVis(b) === 2) drawBld(b, X(b.x), Y(b.y), z, A);
+    drawGhostBlds(p, 'g', X, Y, z, A);
     g.globalAlpha = A;
     drawOrders(p, 'g', X, Y, z);
     ghosts(p, 'g', X, Y, z);
@@ -387,7 +413,7 @@
     if (near < 1) { g.globalAlpha = A * (1 - near); drawBlobs(p, X, Y, z); }
     if (near > 0) { g.globalAlpha = A * near; drawArmy(p, X, Y, z, z > V.zGnd * 1.2); }
     g.globalAlpha = A;
-    for (const b of C.b[p]) if (b.t === 'shield' && b.pr >= 1) { const r = B.shield.dome * z; g.fillStyle = COL[b.s] + '18'; circ(X(b.x), Y(b.y), r); g.fill(); g.strokeStyle = LT[b.s] + '88'; g.lineWidth = 1.5; g.stroke(); }
+    for (const b of C.b[p]) if (b.t === 'shield' && b.pr >= 1 && S.bldVis(b) === 2) { const r = B.shield.dome * z; g.fillStyle = COL[b.s] + '18'; circ(X(b.x), Y(b.y), r); g.fill(); g.strokeStyle = LT[b.s] + '88'; g.lineWidth = 1.5; g.stroke(); }
     drawFx(p, 'g', X, Y, z);
     drawCaps(p, 'g', X, Y, z);
   }
