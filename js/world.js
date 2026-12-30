@@ -149,6 +149,13 @@ window.OC = window.OC || {};
     return { spots, rocks: keep, chokes, groves, hills, block, kind, belt: r() * 6.283 };
   }
   OC.genTerrain = genTerrain;
+  function mirrorT(T) {
+    const fx = o => Object.assign({}, o, { x: -o.x });
+    const swap = n => n.replace(/west|east/, w => (w === 'west' ? 'east' : 'west'));
+    const N = OC.GN, block = new Uint8Array(N * N);
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) block[i * N + j] = T.block[(N - 1 - i) * N + j];
+    return { spots: T.spots.slice().reverse().map(q => Object.assign(fx(q), { n: swap(q.n) })), rocks: T.rocks.map(fx), chokes: T.chokes.map(fx), groves: T.groves.map(fx), hills: T.hills.map(fx), block, kind: T.kind, belt: T.belt };
+  }
 
   const SYL = [['Ka', 'Ve', 'Or', 'Tal', 'Mi', 'Ze', 'Ith', 'Nor', 'Cal', 'Ser', 'Lu', 'Dra'], ['ra', 'lis', 'dun', 'mos', 'via', 'thea', 'kar', 'nis', 'dor', 'eon']];
   const BTR = { desert: ['💰', 'Rich ore', 'ore'], jungle: ['🌿', 'Recruits', 'rec'], rock: ['🛡️', 'Fortress', 'fort'], ice: ['⚓', 'Docks', 'dock'], terra: ['🌿', 'Recruits', 'rec'] };
@@ -193,6 +200,8 @@ window.OC = window.OC || {};
       return d;
     });
     OC.terrain = OC.PLANETS.map(genTerrain);
+    // each red home world is the mirror image of its blue twin, so colony fights start on equal ground
+    for (const [a, b] of [[0, 8], [1, 6], [2, 7]]) OC.terrain[b] = mirrorT(OC.terrain[a]);
     OC.layout(!!OC.portrait);
   };
   OC.setMap(0);

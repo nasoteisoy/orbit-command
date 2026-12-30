@@ -181,7 +181,7 @@
   S.master = (s, d) => G.offs.find(o => o.s === s && o.d === d && o.l === 0);
   S.off = i => C.off[i];
   const ustr = u => U[u.t].str * (0.4 + 0.6 * u.hp / U[u.t].hp);
-  S.strength = o => { if (o.l === 2) { const g = C.grp[o.id]; let a = 0; if (g) for (const u of g) a += ustr(u); return a; } let a = 0; for (const k of S.kids(o)) a += S.strength(k); return a; };
+  S.strength = o => { if (o.l === 2) { const g = C.grp[o.id]; let a = 0; if (g) for (const u of g) a += ustr(u); return a; } let a = 0; for (const k of S.kids(o)) if (k.guard == null) a += S.strength(k); return a; };
   S.force = (p, d, s) => C.str[p][d][s] + (d === 's' ? C.str[p].d[s] : 0);
   S.orbitCtl = p => { const a = S.force(p, 's', 0), b = S.force(p, 's', 1); return a > 0.2 && b < 0.2 ? 0 : b > 0.2 && a < 0.2 ? 1 : -1; };
   // landings are denied only while enemy warships dominate the orbit
@@ -270,8 +270,9 @@
   const CAPN = { g: 8, s: 7 }, MAXK = { g: 4, s: 3 };
   function sendTo(t, gen, p, x, y) {
     const d = gen.d, s = gen.s, cnt = o => (C.grp[o.id] || []).length + G.reinf.filter(r => r.o === o.id).length;
-    let kids = S.kids(gen).slice().sort((a, b) => (cnt(b) > 0) - (cnt(a) > 0) || cnt(a) - cnt(b));
+    let kids = S.kids(gen).filter(k => k.guard == null).sort((a, b) => (cnt(b) > 0) - (cnt(a) > 0) || cnt(a) - cnt(b));
     let o = kids[0];
+    if (!o) { o = mkOff(s, d, 2, gen.id); o.p = p; o.dest = p; cache(); }
     if (o && cnt(o) >= CAPN[d]) { const e = kids.find(k => !cnt(k)); if (e) o = e; else if (kids.length < MAXK[d]) { const at = cnt(o) ? (o.dest == null ? o.p : o.dest) : p; o = mkOff(s, d, 2, gen.id); o.p = at; o.dest = at; cache(); } }
     if (!cnt(o)) { const w = S.strength(gen) ? S.where(gen) : p; o.p = w; o.dest = w; o.tr = null; o.wait = 0; o.fall = 0; o.emb = 0; o.tasks = []; if (!S.strength(gen)) gen.tasks = []; }
     const to = o.dest == null ? o.p : o.dest;
@@ -284,7 +285,7 @@
     const d = U[t].dom, full = CAPN[d];
     const pick = C.off[to || (s === 0 ? G.dest[d] : 0)];
     if (pick) return sendTo(t, pick, p, x, y);
-    const caps = G.offs.filter(o => o.s === s && o.d === d && o.l === 2);
+    const caps = G.offs.filter(o => o.s === s && o.d === d && o.l === 2 && o.guard == null);
     const cnt = o => (C.grp[o.id] || []).length;
     const here = caps.filter(o => o.p === p && !o.tr && (o.dest == null || o.dest === p || !cnt(o))).sort((a, b) => cnt(a) - cnt(b));
     let o = here[0];
@@ -573,7 +574,7 @@
   // Every level: read tasks -> expand at own resolution -> split direct subordinates -> pass down.
   function think(o, cascade) {
     o.next = G.t + [10, 6, 3][o.l] + rnd() * 2;
-    const kids = o.l < 2 ? S.kids(o).filter(k => S.strength(k) > 0) : elements(o);
+    const kids = o.l < 2 ? S.kids(o).filter(k => k.guard == null && S.strength(k) > 0) : elements(o);
     if (!kids.length) { o.tasks = o.l ? o.tasks : []; o.plan = null; return; }
     let subs = EXPAND[o.l](o, kids);
     if (!subs.length) return;
@@ -1241,11 +1242,15 @@
   function territory(dt) {
     G.planets.forEach((pl, p) => {
       pl.heat.g = Math.max(0, pl.heat.g - dt * 0.15); pl.heat.s = Math.max(0, pl.heat.s - dt * 0.15);
+      // siege: the owner is outnumbered more than 2:1 on the ground and has lost the orbit or its supply line
+      const so = pl.own, sa = so >= 0 ? other(so) : -1;
+      pl.siege = so >= 0 && C.str[p].g[sa] > 2 * C.str[p].g[so] + 1 && (S.orbitCtl(p) === sa || !supplied(so, p)) ? sa + 1 : 0;
+      if (pl.siege && OC.PLANETS[p].tr !== 'cap') { const hq = C.b[p].find(b => b.s === so && b.t === 'hq'); if (hq) hq.hp -= dt * 14; }
       for (const q of pl.spots) {
         const n = [0, 0]; for (const u of C.g[p]) if (dist(u.x, u.y, q.x, q.y) < OC.POST_R + 15) n[u.s] += U[u.t].str;
         const s = n[0] && !n[1] ? 0 : n[1] && !n[0] ? 1 : -1;
         if (s < 0) { if (pl.own >= 0 && !n[other(pl.own)] && C.str[p].g[other(pl.own)] < 0.1) { q.c = clamp(q.c + (pl.own ? -1 : 1) * dt * 0.06, -1, 1); if (Math.abs(q.c) > 0.6 && (q.c > 0) === (pl.own === 0)) q.own = pl.own; } continue; }
-        q.c = clamp(q.c + (s ? -1 : 1) * dt * (pl.own === other(s) ? (OC.PLANETS[p].tr === 'cap' || OC.PLANETS[p].tr === 'fort' ? 0.025 : 0.035) : 0.04) * (0.8 + pl.spots.length * 0.15) * (G.t > 1000 ? 1.6 : 1) * Math.min(2, 0.7 + n[s] * 0.2), -1, 1);
+        q.c = clamp(q.c + (s ? -1 : 1) * dt * (pl.own === other(s) ? (OC.PLANETS[p].tr === 'cap' || OC.PLANETS[p].tr === 'fort' ? 0.025 : 0.035) : 0.04) * (0.8 + pl.spots.length * 0.15) * (G.t > 1000 ? 1.6 : 1) * (pl.siege === s + 1 ? 1.8 : 1) * Math.min(2, 0.7 + n[s] * 0.2), -1, 1);
         const was = q.own;
         if (q.own === 0 && q.c <= 0) q.own = -1; if (q.own === 1 && q.c >= 0) q.own = -1;
         if (q.c >= 0.6) q.own = 0; if (q.c <= -0.6) q.own = 1;
@@ -1261,9 +1266,9 @@
         const hqUp = C.b[p].some(b => b.s !== s && b.t === 'hq');
         if (OC.PLANETS[p].tr === 'cap' && !S.exposed(p)) continue;
         const N = pl.spots.length, theirs = pl.spots.filter(q => q.own === other(s)).length;
-        if (((held === N || (held >= N - 1 && C.str[p].g[other(s)] < 1.5 && C.str[p].g[s] > 2 && OC.PLANETS[p].tr !== 'cap')) && !(hqUp && pl.own >= 0 && C.str[p].g[other(s)] > 2) && !(hqUp && OC.PLANETS[p].tr === 'cap')) || (held >= Math.ceil(N * 0.6) && !theirs && C.str[p].g[other(s)] < 0.1 && !hqUp)) {
+        if (((held === N || (held >= N - 1 && C.str[p].g[other(s)] < 1.5 && C.str[p].g[s] > 2 && OC.PLANETS[p].tr !== 'cap')) && !(hqUp && pl.own >= 0 && C.str[p].g[other(s)] > 2 && pl.siege !== s + 1) && !(hqUp && OC.PLANETS[p].tr === 'cap')) || (held >= Math.ceil(N * 0.6) && !theirs && C.str[p].g[other(s)] < 0.1 && !hqUp)) {
           pl.flip += dt;
-          if (pl.flip > (pl.own >= 0 ? 15 : 8)) capture(p, s);
+          if (pl.flip > (pl.own >= 0 ? (pl.siege === s + 1 ? 8 : 15) : 8)) capture(p, s);
         }
       }
       if (pl.spots.filter(q => q.own === 0).length > 1 && pl.spots.filter(q => q.own === 1).length > 1) pl.flip = 0;
@@ -1374,10 +1379,11 @@
   // Strategic offensives: mass two generals on the weakest reachable world.
   function strategy(s) {
     if (G.t < G.wave[s]) return;
-    G.wave[s] = G.t + 150 + rnd() * 60;
+    const dk = s === 1 && !G.fair ? G.diff : 1;
+    G.wave[s] = G.t + [230, 150, 120][dk] + rnd() * 60;
     const e = other(s), m = S.master(s, 'g'), total = S.strength(m);
     const foeEst = G.planets.reduce((a, _, p) => a + est(s, p, 'g'), 0);
-    if (total < 20 || total < foeEst * 0.8) return;
+    if (total < 20 || total < foeEst * [1.1, 0.8, 0.7][dk]) return;
     let best = -1, bs = -1e9;
     G.planets.forEach((pl, p) => {
       if (pl.own === s || !OC.ADJ[p].some(n => G.planets[n].own === s) || (OC.PLANETS[p].tr === 'cap' && !S.exposed(p))) return;
@@ -1395,7 +1401,7 @@
   function raids(s) {
     G.raidT = G.raidT || [80, 110];
     if (G.t < G.raidT[s]) return;
-    G.raidT[s] = G.t + 45 + rnd() * 30;
+    G.raidT[s] = G.t + (s === 1 && !G.fair ? [75, 45, 38][G.diff] : 45) + rnd() * 30;
     const e = other(s);
     // finish old raids
     for (const o of G.offs) if (o.raidP != null && (G.t > o.raidUntil || !(C.grp[o.id] || []).length || o.tr == null && o.p === o.raidP && C.str[o.p][o.d][e] < 0.3 && G.t > o.raidUntil - 60)) o.raidP = null;
